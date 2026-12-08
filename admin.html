@@ -244,6 +244,7 @@
       <button type="button" id="adm-ativar-tudo" class="adm-acao-funcoes">✓ Ativar tudo</button>
       <button type="button" id="adm-desativar-tudo" class="adm-acao-funcoes">✕ Desativar tudo</button>
       <button type="button" id="adm-salvar" class="adm-acao-funcoes">💾 Salvar configuração</button>
+      <button type="button" id="adm-sincronizar-todos" style="background:#1a5fb4;color:#fff;" title="Copia todas as configurações do projeto ativo para os demais projetos Firebase">🔄 Sincronizar todos os projetos</button>
       <button type="button" id="adm-sair">🔒 Sair</button>
     </div>
   </div>
@@ -252,8 +253,8 @@
 <div id="adm-picker"><div class="barra">🎯 Clique simples = seleciona o elemento &nbsp;|&nbsp; Ctrl + clique = usa a página normalmente (ex.: escolher o encarte)<button type="button" id="adm-picker-cancelar">Cancelar</button></div><iframe id="adm-picker-frame" title="Página para seleção"></iframe></div>
 
 <script type="module">
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-import { getDatabase, ref, onValue, update, remove, set } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
+import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+import { getDatabase, ref, onValue, update, remove, set, get } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
 
 // Mesma rotação de projetos Firebase usada pelo datas.html (para ler/gravar no mesmo banco)
   const PROJETOS_FIREBASE = [
@@ -371,6 +372,40 @@ const firebaseSelecionado = obterProjetoFirebaseDoPeriodo();
 const firebaseConfig = firebaseSelecionado.projeto.config;
 const app = initializeApp(firebaseConfig);
 const db = getDatabase(app);
+
+// ===== Espelhamento em TODOS os projetos Firebase =====
+// O painel continua lendo/gravando no projeto ativo da rotação e, em seguida, repete a
+// mesma gravação nos demais projetos configurados, para que as configurações já estejam
+// lá quando a rotação semanal trocar de projeto.
+const CHAVES_CONFIG = ['permissoesDatas','visibilidadeDatas','dicasOrientacao','permissoesIndex','visibilidadeIndex','dicasOrientacaoIndex','divsOcultasIndex','opcoesDatas'];
+const TEMPO_LIMITE_ESPELHO_MS = 12000;
+// Devolve a lista de nomes dos projetos em que a gravação falhou (nunca lança erro).
+async function espelharNosOutros(operacao) {
+  const falhas = [];
+  const outros = PROJETOS_FIREBASE
+    .map((projeto, indice) => ({ projeto, indice }))
+    .filter(p => p.indice !== firebaseSelecionado.indice && projetoFirebaseEstaConfigurado(p.projeto));
+  await Promise.all(outros.map(async ({ projeto, indice }) => {
+    let appOutro = null;
+    try {
+      appOutro = initializeApp(projeto.config, `espelho-${indice}-${Date.now()}`);
+      const dbOutro = getDatabase(appOutro);
+      await Promise.race([
+        operacao(dbOutro),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('tempo limite')), TEMPO_LIMITE_ESPELHO_MS))
+      ]);
+    } catch (erro) {
+      console.error(`[Espelho] Falha em ${projeto.nome}:`, erro);
+      falhas.push(projeto.nome);
+    } finally {
+      if (appOutro) { try { await deleteApp(appOutro); } catch (_) {} }
+    }
+  }));
+  return falhas;
+}
+const avisoFalhasEspelho = f => f.length
+  ? `\n\nAtenção: salvo no projeto ativo, mas NÃO foi possível gravar em: ${f.join(', ')}. Confira as regras desse projeto e use "Sincronizar todos os projetos".`
+  : '';
 const $ = id => document.getElementById(id);
 const escHtml = (v='') => String(v).replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
 const ADM_PIN = '2026'; // protege a interface; não substitui as Regras do Firebase
@@ -479,6 +514,7 @@ const T = {
 };
 let alvo = sessionStorage.getItem('admAlvo') === 'index' ? 'index' : 'datas';
 const cfgRef = k => ref(db, 'configuracoes/' + T[alvo][k]);
+const cfgPath = k => 'configuracoes/' + T[alvo][k];
 const estado = { perm:{}, vis:{}, divs:[] };
 let unsubs = [];
 
@@ -573,7 +609,12 @@ $('adm-salvar').onclick = async () => {
   if (alvo === 'index') { // o index.html usa este mapa para bloquear o clique de cada função
     novo.__map = {}; IDX_FUNCOES.forEach(f => novo.__map[f.id] = f.sels);
   }
-  try { await update(cfgRef('perm'), novo); alert('Configuração salva com sucesso!'); }
+  try {
+    const caminho = 'configuracoes/' + T[alvo].perm;
+    await update(cfgRef('perm'), novo);
+    const falhas = await espelharNosOutros(d => update(ref(d, caminho), novo));
+    alert('Configuração salva com sucesso!' + avisoFalhasEspelho(falhas));
+  }
   catch (err) { console.error(err); alert('Não foi possível salvar. Verifique as regras do Firebase.'); }
 };
 
@@ -610,9 +651,15 @@ $('adm-vis-salvar').onclick = async () => {
   });
   if (alvo === 'index') novo.__css = css; // regras prontas que o index.html aplica
   try {
+    const cVis = 'configuracoes/' + T[alvo].vis, cDivs = T[alvo].divs ? 'configuracoes/' + T[alvo].divs : null;
+    const divsAtuais = [...estado.divs];
     await set(cfgRef('vis'), novo);
     if (T[alvo].divs) await set(cfgRef('divs'), estado.divs);
-    alert('Visibilidade salva com sucesso!');
+    const falhas = await espelharNosOutros(async d => {
+      await set(ref(d, cVis), novo);
+      if (cDivs) await set(ref(d, cDivs), divsAtuais);
+    });
+    alert('Visibilidade salva com sucesso!' + avisoFalhasEspelho(falhas));
   } catch (err) { console.error(err); alert('Não foi possível salvar. Verifique as regras do Firebase.'); }
 };
 
@@ -769,7 +816,13 @@ $('adm-picker-cancelar').onclick = fecharPicker;
       ativa:document.getElementById('adm-dica-ativa').checked,
       atualizadoEm:Date.now()
     };
-    try { await update(cfgRef('dicas'),{[id]:dica}); document.getElementById('adm-dica-form').classList.remove('aberto'); alert('Orientação salva com sucesso!'); }
+    try {
+      const cDicas = cfgPath('dicas'); // não usar T[alvo] aqui: neste escopo 'alvo' é o seletor CSS
+      await update(cfgRef('dicas'),{[id]:dica});
+      document.getElementById('adm-dica-form').classList.remove('aberto');
+      const falhas = await espelharNosOutros(d => update(ref(d, cDicas), {[id]:dica}));
+      alert('Orientação salva com sucesso!' + avisoFalhasEspelho(falhas));
+    }
     catch(err){ console.error(err); alert('Não foi possível salvar a orientação no Firebase.'); }
   });
 
@@ -777,8 +830,8 @@ $('adm-picker-cancelar').onclick = fecharPicker;
     const item=e.target.closest('.adm-dica-item'); if(!item) return;
     const id=item.dataset.id, dica=window.__dicasOrientacao?.[id]; if(!dica) return;
     if(e.target.classList.contains('adm-dica-editar')) admAbrirFormularioDica({id,...dica});
-    if(e.target.classList.contains('adm-dica-toggle')) { try{ await update(ref(db,`configuracoes/${T[alvo].dicas}/${id}`),{ativa:dica.ativa===false, atualizadoEm:Date.now()}); }catch(err){alert('Não foi possível alterar o estado da orientação.');} }
-    if(e.target.classList.contains('adm-dica-excluir')) { if(confirm(`Excluir a orientação "${dica.titulo||'Sem título'}"?`)) { try{ await remove(ref(db,`configuracoes/${T[alvo].dicas}/${id}`)); }catch(err){alert('Não foi possível excluir a orientação.');} } }
+    if(e.target.classList.contains('adm-dica-toggle')) { try{ const cam=`configuracoes/${T[alvo].dicas}/${id}`, mudanca={ativa:dica.ativa===false, atualizadoEm:Date.now()}; await update(ref(db,cam),mudanca); const falhas=await espelharNosOutros(d=>update(ref(d,cam),mudanca)); if(falhas.length) alert(avisoFalhasEspelho(falhas).trim()); }catch(err){alert('Não foi possível alterar o estado da orientação.');} }
+    if(e.target.classList.contains('adm-dica-excluir')) { if(confirm(`Excluir a orientação "${dica.titulo||'Sem título'}"?`)) { try{ const cam=`configuracoes/${T[alvo].dicas}/${id}`; await remove(ref(db,cam)); const falhas=await espelharNosOutros(d=>remove(ref(d,cam))); if(falhas.length) alert(avisoFalhasEspelho(falhas).trim()); }catch(err){alert('Não foi possível excluir a orientação.');} } }
   });
 
 // Quando o seletor é digitado à mão, ele vale para "um" e "todos"
@@ -885,12 +938,31 @@ let datasPresenceUnsubscribe = null, datasPresenceTimerRender = null;
 $('adm-opt-oferta-app').onchange = async e => {
   const st = $('adm-opt-oferta-app-status'), ligado = e.target.checked;
   try {
-    await update(ref(db, 'configuracoes/opcoesDatas'), { ofertaAppUnificada: ligado, atualizadoEm: Date.now() });
-    st.textContent = ligado ? '✓ Ativado e salvo.' : '✓ Desativado e salvo.';
+    const dadosOpt = { ofertaAppUnificada: ligado, atualizadoEm: Date.now() };
+    await update(ref(db, 'configuracoes/opcoesDatas'), dadosOpt);
+    const falhas = await espelharNosOutros(d => update(ref(d, 'configuracoes/opcoesDatas'), dadosOpt));
+    st.textContent = (ligado ? '✓ Ativado e salvo' : '✓ Desativado e salvo') + (falhas.length ? ` (falhou em: ${falhas.join(', ')}).` : ' em todos os projetos.');
   } catch (err) {
     console.error(err); e.target.checked = !ligado; st.textContent = '';
     alert('Não foi possível salvar. Verifique as regras do Firebase.');
   }
+};
+
+// ===== Sincronizar TUDO do projeto ativo para os demais projetos =====
+$('adm-sincronizar-todos').onclick = async () => {
+  if (!confirm('Copiar TODAS as configurações do Painel Admin (funções, visibilidade, dicas e opções de datas e index) do projeto ativo para os demais projetos Firebase?\n\nO que existir nesses projetos e não existir aqui será substituído.')) return;
+  const btn = $('adm-sincronizar-todos'), txt = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Sincronizando…';
+  try {
+    const dados = {};
+    await Promise.all(CHAVES_CONFIG.map(async k => { dados[k] = (await get(ref(db, 'configuracoes/' + k))).val(); }));
+    const falhas = await espelharNosOutros(d => Promise.all(CHAVES_CONFIG.map(k =>
+      dados[k] === null ? remove(ref(d, 'configuracoes/' + k)) : set(ref(d, 'configuracoes/' + k), dados[k])
+    )));
+    alert(falhas.length ? 'Sincronização incompleta.' + avisoFalhasEspelho(falhas) : 'Configurações sincronizadas em todos os projetos.');
+  } catch (err) {
+    console.error(err); alert('Não foi possível ler as configurações do projeto ativo. Verifique as regras do Firebase.');
+  } finally { btn.disabled = false; btn.textContent = txt; }
 };
 
 // ===== Alvo, abas e carregamento =====
