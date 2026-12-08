@@ -10,6 +10,7 @@
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+<script src="pdf-lib_min.js" onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js';document.head.appendChild(s);"></script>
 
   <style>
     :root{
@@ -797,6 +798,25 @@
       }
     }
 
+      .orientacao-destaque-contorno { outline:4px solid #ff8a1c !important; outline-offset:4px !important; }
+    @keyframes orientacaoPiscar { 0%,100%{box-shadow:0 0 0 0 rgba(255,138,28,0)} 50%{box-shadow:0 0 0 7px rgba(255,138,28,.55)} }
+    @keyframes orientacaoPulsar { 0%,100%{transform:scale(1)} 50%{transform:scale(1.06)} }
+    .orientacao-destaque-piscar { animation:orientacaoPiscar .8s ease-in-out infinite !important; }
+    .orientacao-destaque-pulsar { animation:orientacaoPulsar .85s ease-in-out infinite !important; position:relative; z-index:14001 !important; }
+    .orientacao-balao { position:fixed; z-index:14002; width:min(310px,calc(100vw - 28px)); background:#213966; color:#fff; border-radius:9px; padding:13px 14px; box-sizing:border-box; box-shadow:0 8px 25px rgba(0,0,0,.3); font-family:Arial,sans-serif; }
+    .orientacao-balao h5, .orientacao-popup h5 { margin:0 28px 7px 0; font-size:16px; }
+    .orientacao-balao p, .orientacao-popup p { margin:0; font-size:13px; line-height:1.45; white-space:pre-wrap; }
+    .orientacao-fechar { position:absolute; right:8px; top:7px; border:0; background:transparent; color:inherit; font-size:20px; cursor:pointer; }
+    .orientacao-nav { display:flex; justify-content:flex-end; align-items:center; gap:7px; margin-top:11px; }
+    .orientacao-nav span { margin-right:auto; font-size:11px; opacity:.8; }
+    .orientacao-nav button { border:0; border-radius:6px; padding:7px 10px; font-weight:700; cursor:pointer; }
+    .orientacao-overlay { position:fixed; inset:0; z-index:14000; background:rgba(0,0,0,.52); display:flex; align-items:center; justify-content:center; padding:18px; box-sizing:border-box; }
+    .orientacao-popup { position:relative; width:min(520px,92vw); background:#fff; color:#222; border-radius:13px; padding:23px; box-sizing:border-box; box-shadow:0 15px 45px rgba(0,0,0,.35); font-family:Arial,sans-serif; }
+    .orientacao-faixa { position:fixed; left:0; right:0; top:0; z-index:14002; background:#213966; color:#fff; padding:13px 52px 13px 18px; box-shadow:0 4px 18px rgba(0,0,0,.28); font-family:Arial,sans-serif; }
+    .orientacao-faixa strong { display:block; margin-bottom:3px; }
+    .orientacao-faixa .orientacao-fechar { right:16px; top:8px; }
+    /* Função desativada pelo ADM = não fica visível para o usuário */
+    .funcao-bloqueada { display:none !important; }
   </style>
 </head>
 <body>
@@ -2022,6 +2042,147 @@ rodapeOutput.innerHTML = `
     }
   }
 
+    // =====================================================================
+    // PDF "TEXTO E IMAGEM" EM ALTA QUALIDADE
+    // Fundo (logo Miramar, OFERTA, moldura) = PDF VETORIAL (fundo-cartaz.pdf, A4; Ofertas do APP: fundo-cartaz-app.pdf)
+    // Texto do cartaz = camada transparente em alta resolução (html2canvas escala 8; cai para 6 e 4)
+    // Modelos sem fundo vetorial (oferta do dia) e qualquer falha usam o método antigo.
+    // =====================================================================
+    const HQ_ESCALAS_TEXTO = [8, 6, 4];
+    const HQ_FUNDOS_PDF = { padrao: 'fundo-cartaz.pdf', app: 'fundo-cartaz-app.pdf', avulso: 'fundo-cartaz-preco-normal.pdf' };
+    const hqCacheFundos = {};
+
+    // Têm versão vetorial: fundo padrão (fundo-cartaz.png), Ofertas do APP (fundo-cartaz-app.png) e Preço Avulso (fundo-cartaz-preço-normal.png); os outros modelos retornam null
+    function hqEscolherFundo(el) {
+      let bg = window.getComputedStyle(el).backgroundImage || '';
+      try { bg = decodeURIComponent(bg); } catch (e) { /* mantém */ }
+      if (/fundo-cartaz-app\.png/i.test(bg)) return 'app';
+      if (/fundo-cartaz-pre.{1,4}o-normal\.png/i.test(bg)) return 'avulso';
+      return /fundo-cartaz\.png/i.test(bg) ? 'padrao' : null;
+    }
+
+    function hqAviso(msg) {
+      console.warn(msg);
+      const d = document.createElement('div');
+      d.textContent = msg;
+      d.style.cssText = 'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);max-width:90vw;background:#b00020;color:#fff;padding:10px 16px;border-radius:8px;font:14px Arial,sans-serif;z-index:2147483000;';
+      document.body.appendChild(d);
+      setTimeout(() => d.remove(), 9000);
+    }
+
+    function hqBase64ParaBuffer(b64) {
+      const bin = atob(b64); const u = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      return u.buffer;
+    }
+    function hqEhPdf(buf) {
+      const u = new Uint8Array(buf, 0, 5);
+      return String.fromCharCode(...u) === '%PDF-';
+    }
+    function hqCarregarScriptFundos() {
+      return new Promise((resolve, reject) => {
+        if (window.FUNDOS_PDF_B64) return resolve();
+        const s = document.createElement('script');
+        s.src = 'fundos-vetoriais.js';
+        s.onload = () => resolve();
+        s.onerror = () => reject(new Error('fundos-vetoriais.js não encontrado'));
+        document.head.appendChild(s);
+      });
+    }
+
+    // 1º tenta o arquivo .pdf ao lado do index.html; 2º usa fundos-vetoriais.js (funciona até em file://)
+    async function hqCarregarFundo(chave) {
+      if (hqCacheFundos[chave]) return hqCacheFundos[chave];
+      let buf = null;
+      try {
+        const resp = await fetch(HQ_FUNDOS_PDF[chave]);
+        if (resp.ok) { const b = await resp.arrayBuffer(); if (hqEhPdf(b)) buf = b; }
+      } catch (e) { /* segue para o plano B */ }
+      if (!buf) {
+        await hqCarregarScriptFundos();
+        const b64 = window.FUNDOS_PDF_B64 && window.FUNDOS_PDF_B64[chave];
+        if (!b64) throw new Error('Fundo vetorial indisponível: ' + chave);
+        buf = hqBase64ParaBuffer(b64);
+      }
+      hqCacheFundos[chave] = buf;
+      return buf;
+    }
+
+    // Captura só o texto do cartaz (sem a imagem de fundo), com transparência
+    async function hqCapturarTexto(el, escala) {
+      const props = ['background-image', 'background-color', 'box-shadow'];
+      const salvo = props.map(p => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]);
+      el.style.setProperty('background-image', 'none', 'important');
+      el.style.setProperty('background-color', 'transparent', 'important');
+      el.style.setProperty('box-shadow', 'none', 'important');
+      try {
+        return await html2canvas(el, { scale: escala, useCORS: true, backgroundColor: null });
+      } finally {
+        salvo.forEach(([p, v, pr]) => { if (v) el.style.setProperty(p, v, pr); else el.style.removeProperty(p); });
+      }
+    }
+
+    // Devolve null quando o modelo não tem fundo vetorial (o chamador usa o método antigo)
+    async function hqGerarPdf(cartazObj) {
+      const el = cartazObj.cartazCompleto;
+      const chave = hqEscolherFundo(el);
+      if (!chave) return null;
+      if (!window.PDFLib) throw new Error('pdf-lib não carregou');
+      const fundoBytes = await hqCarregarFundo(chave);
+
+      let pngBytes = null, ultimoErro = null;
+      for (const escala of HQ_ESCALAS_TEXTO) {
+        try {
+          const canvas = await hqCapturarTexto(el, escala);
+          if (!canvas || !canvas.width || !canvas.height) throw new Error('canvas vazio na escala ' + escala);
+          const blobPng = await new Promise(res => canvas.toBlob(res, 'image/png'));
+          if (!blobPng) throw new Error('não foi possível gerar o PNG na escala ' + escala);
+          pngBytes = new Uint8Array(await blobPng.arrayBuffer());
+          canvas.width = 0; canvas.height = 0; // libera memória
+          break;
+        } catch (e) { ultimoErro = e; console.warn('Captura do texto falhou na escala ' + escala + ':', e); }
+      }
+      if (!pngBytes) throw ultimoErro || new Error('falha ao capturar o texto do cartaz');
+
+      const { PDFDocument } = window.PDFLib;
+      const doc = await PDFDocument.load(new Uint8Array(fundoBytes));
+      const page = doc.getPage(0);
+      const { width, height } = page.getSize();
+      const img = await doc.embedPng(pngBytes);
+      page.drawImage(img, { x: 0, y: 0, width, height });   // texto por cima do fundo vetorial
+      const bytes = await doc.save();
+
+      // Objeto com a mesma interface que o resto do sistema usa do jsPDF (pdf.output('blob'))
+      return {
+        __altaQualidade: true,
+        output(tipo) {
+          const t = String(tipo || 'blob').toLowerCase();
+          if (t === 'arraybuffer') return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+          if (t === 'bloburl' || t === 'bloburi') return URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+          return new Blob([bytes], { type: 'application/pdf' });
+        }
+      };
+    }
+
+    // Método antigo (imagem única em 3x, folha A4 inteira) — modelos sem fundo vetorial e plano B
+    async function hqGerarPdfAntigo(cartazObj) {
+      const { jsPDF } = window.jspdf;
+      const canvas = await html2canvas(cartazObj.cartazCompleto, { scale: 3, useCORS: true });
+      const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+      pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, pdf.internal.pageSize.getWidth(), pdf.internal.pageSize.getHeight());
+      return pdf;
+    }
+
+    async function criarPdfComImagem(cartazObj) {
+      try {
+        const pdf = await hqGerarPdf(cartazObj);
+        if (pdf) return pdf;
+      } catch (erro) {
+        hqAviso('PDF vetorial indisponível, salvando no método antigo (qualidade menor). Motivo: ' + (erro && erro.message ? erro.message : erro));
+      }
+      return await hqGerarPdfAntigo(cartazObj);
+    }
+
     async function saveSingleCartazWithImageToList(cartazObj) {
     const encarteAtual = cartazObj.encarteExclusivo || window.opcaoCartazSelecionada || 'GERAL';
     if (encarteAtual === 'OFERTAS APP' && !cartazObj.precoAntesInput.value.trim()) {
@@ -2030,22 +2191,8 @@ rodapeOutput.innerHTML = `
     }
     showLoading();
     try {
-      const { jsPDF } = window.jspdf;
-
-      const canvas = await html2canvas(cartazObj.cartazCompleto, { scale: 3, useCORS: true });
-
-      const pdf = new jsPDF({
-        unit: 'mm',
-        format: 'a4',
-        compress: true
-      });
-
-      const imgData = canvas.toDataURL('image/png');
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      const pdfHeight = pdf.internal.pageSize.getHeight();
-
-      // Preenchimento total da folha A4
-      pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+      // PDF vetorial (fundo) + texto em alta resolução; modelos sem fundo vetorial usam o método antigo
+      const pdf = await criarPdfComImagem(cartazObj);
 
       const currentFontSize = window.getComputedStyle(cartazObj.descricaoOutput).fontSize;
       const currentTop = window.getComputedStyle(cartazObj.descricaoOutput).top;
@@ -2074,7 +2221,143 @@ rodapeOutput.innerHTML = `
     }
   }
 
-  // Função para salvar todos os cartazes preenchidos de uma só vez (Sem Imagem)
+  // Janela para o usuário escolher, cartaz por cartaz, se será salvo COM IMAGEM ou SOMENTE TEXTO.
+  // Devolve uma Promise com um array de booleanos (true = com imagem), na mesma ordem da lista,
+  // ou null se o usuário cancelar.
+  function escolherModoSalvamentoCartazes(lista) {
+    return new Promise((resolve) => {
+      if (!document.getElementById('estilo-modo-salvar-todos')) {
+        const estilo = document.createElement('style');
+        estilo.id = 'estilo-modo-salvar-todos';
+        estilo.textContent = `
+          #modo-salvar-overlay { position:fixed; inset:0; z-index:10050; background:rgba(0,0,0,.6); display:flex; align-items:center; justify-content:center; padding:12px; box-sizing:border-box; }
+          #modo-salvar-box { background:#fff; width:560px; max-width:100%; max-height:90vh; display:flex; flex-direction:column; border-radius:12px; box-shadow:0 12px 36px rgba(0,0,0,.35); font-family:Arial,sans-serif; color:#222; overflow:hidden; }
+          #modo-salvar-box h3 { margin:0; padding:12px 18px; background:var(--blue,#213966); color:#fff; font-size:17px; }
+          #modo-salvar-atalhos { display:flex; gap:8px; padding:10px 18px 2px; flex-wrap:wrap; }
+          #modo-salvar-atalhos button { border:1px solid #c5ccd6; background:#f3f5f8; color:#222; border-radius:6px; padding:5px 9px; font-size:12px; cursor:pointer; }
+          #modo-salvar-atalhos button:hover { background:#e6eaf0; }
+          #modo-salvar-lista { padding:4px 18px; overflow-y:auto; flex:1; }
+          .modo-salvar-item { display:flex; align-items:center; justify-content:space-between; gap:10px; border:1px solid #dde2ea; border-radius:6px; padding:5px 10px; margin:4px 0; }
+          .modo-salvar-texto { min-width:0; flex:1; }
+          .modo-salvar-nome { font-weight:700; font-size:13px; line-height:1.2; }
+          .modo-salvar-desc { font-size:12px; color:#555; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+          .modo-salvar-opcoes { display:flex; gap:6px; flex-shrink:0; }
+          .modo-salvar-opcoes label { display:flex; align-items:center; gap:4px; border:1px solid #c5ccd6; border-radius:5px; padding:4px 8px; cursor:pointer; font-size:12px; white-space:nowrap; }
+          .modo-salvar-opcoes input { margin:0; }
+          .modo-salvar-opcoes label:has(input:checked) { border-color:var(--blue,#213966); background:#eaf0fb; font-weight:700; }
+          #modo-salvar-rodape { display:flex; justify-content:flex-end; gap:10px; padding:10px 18px 12px; border-top:1px solid #e5e8ee; }
+          #modo-salvar-rodape button { border:none; border-radius:6px; padding:10px 18px; font-size:14px; cursor:pointer; }
+          #modo-salvar-cancelar { background:#e3e6eb; color:#222; }
+          #modo-salvar-confirmar { background:var(--blue,#213966); color:#fff; font-weight:700; }
+        `;
+        document.head.appendChild(estilo);
+      }
+
+      const overlay = document.createElement('div');
+      overlay.id = 'modo-salvar-overlay';
+      const caixa = document.createElement('div');
+      caixa.id = 'modo-salvar-box';
+
+      const titulo = document.createElement('h3');
+      titulo.textContent = 'Como salvar cada cartaz?';
+      caixa.appendChild(titulo);
+
+      const atalhos = document.createElement('div');
+      atalhos.id = 'modo-salvar-atalhos';
+      const btnTodosTexto = document.createElement('button');
+      btnTodosTexto.type = 'button';
+      btnTodosTexto.textContent = 'Todos somente texto';
+      const btnTodosImagem = document.createElement('button');
+      btnTodosImagem.type = 'button';
+      btnTodosImagem.textContent = 'Todos com imagem';
+      atalhos.appendChild(btnTodosTexto);
+      atalhos.appendChild(btnTodosImagem);
+      caixa.appendChild(atalhos);
+
+      const area = document.createElement('div');
+      area.id = 'modo-salvar-lista';
+      const nomeGrupo = 'modo-salvar-' + Date.now();
+
+      lista.forEach((item, i) => {
+        const o = item.obj;
+        const descricao = (o.descricaoInput.value || '').trim() || '(sem descrição)';
+        const preco = (o.precoOfertaInput.value || '').trim();
+
+        const bloco = document.createElement('div');
+        bloco.className = 'modo-salvar-item';
+
+        const nome = document.createElement('div');
+        nome.className = 'modo-salvar-nome';
+        nome.textContent = item.nome;
+        const desc = document.createElement('div');
+        desc.className = 'modo-salvar-desc';
+        desc.textContent = descricao + (preco ? ' — R$ ' + preco : '');
+        desc.title = desc.textContent;
+
+        const opcoes = document.createElement('div');
+        opcoes.className = 'modo-salvar-opcoes';
+
+        const rotuloTexto = document.createElement('label');
+        const rTexto = document.createElement('input');
+        rTexto.type = 'radio'; rTexto.name = nomeGrupo + '-' + i; rTexto.value = 'texto'; rTexto.checked = true;
+        rotuloTexto.appendChild(rTexto);
+        rotuloTexto.appendChild(document.createTextNode('Somente texto'));
+
+        const rotuloImagem = document.createElement('label');
+        const rImagem = document.createElement('input');
+        rImagem.type = 'radio'; rImagem.name = nomeGrupo + '-' + i; rImagem.value = 'imagem';
+        rotuloImagem.appendChild(rImagem);
+        rotuloImagem.appendChild(document.createTextNode('Com imagem'));
+
+        opcoes.appendChild(rotuloTexto);
+        opcoes.appendChild(rotuloImagem);
+        const textos = document.createElement('div');
+        textos.className = 'modo-salvar-texto';
+        textos.appendChild(nome);
+        textos.appendChild(desc);
+        bloco.appendChild(textos);
+        bloco.appendChild(opcoes);
+        area.appendChild(bloco);
+        item.__radios = { texto: rTexto, imagem: rImagem };
+      });
+      caixa.appendChild(area);
+
+      btnTodosTexto.addEventListener('click', () => lista.forEach(it => { it.__radios.texto.checked = true; }));
+      btnTodosImagem.addEventListener('click', () => lista.forEach(it => { it.__radios.imagem.checked = true; }));
+
+      const rodape = document.createElement('div');
+      rodape.id = 'modo-salvar-rodape';
+      const btnCancelar = document.createElement('button');
+      btnCancelar.type = 'button';
+      btnCancelar.id = 'modo-salvar-cancelar';
+      btnCancelar.textContent = 'Cancelar';
+      const btnConfirmar = document.createElement('button');
+      btnConfirmar.type = 'button';
+      btnConfirmar.id = 'modo-salvar-confirmar';
+      btnConfirmar.textContent = 'Salvar';
+      rodape.appendChild(btnCancelar);
+      rodape.appendChild(btnConfirmar);
+      caixa.appendChild(rodape);
+
+      overlay.appendChild(caixa);
+      document.body.appendChild(overlay);
+
+      function fechar(resultado) {
+        document.removeEventListener('keydown', aoTeclar);
+        overlay.remove();
+        lista.forEach(it => { delete it.__radios; });
+        resolve(resultado);
+      }
+      function aoTeclar(e) { if (e.key === 'Escape') fechar(null); }
+      document.addEventListener('keydown', aoTeclar);
+
+      btnCancelar.addEventListener('click', () => fechar(null));
+      btnConfirmar.addEventListener('click', () => fechar(lista.map(it => it.__radios.imagem.checked)));
+    });
+  }
+
+  // Função para salvar todos os cartazes preenchidos de uma só vez.
+  // O usuário escolhe, para cada cartaz, se será salvo COM IMAGEM ou SOMENTE TEXTO.
   async function salvarTodosCartazesPreenchidos() {
     const cartazesParaSalvar = [];
     
@@ -2097,32 +2380,44 @@ rodapeOutput.innerHTML = `
       }
     }
 
+    // Pergunta quais serão salvos com imagem e quais somente com texto (null = cancelou)
+    const modos = await escolherModoSalvamentoCartazes(cartazesParaSalvar);
+    if (!modos) return;
+
     showLoading();
     try {
       const { jsPDF } = window.jspdf;
 
-      for (const item of cartazesParaSalvar) {
-        const cartazObj = item.obj;
-        const canvas = await html2canvas(cartazObj.container, { scale: 3, useCORS: true, backgroundColor: null });
+      for (let i = 0; i < cartazesParaSalvar.length; i++) {
+        const cartazObj = cartazesParaSalvar[i].obj;
+        const comImagem = modos[i] === true;
+        let pdf;
 
-        const pdf = new jsPDF({
-          unit: 'mm',
-          format: 'a4',
-          compress: true
-        });
+        if (comImagem) {
+          // PDF vetorial (fundo) + texto em alta resolução; modelos sem fundo vetorial usam o método antigo
+          pdf = await criarPdfComImagem(cartazObj);
+        } else {
+          const canvas = await html2canvas(cartazObj.container, { scale: 3, useCORS: true, backgroundColor: null });
 
-        const imgData = canvas.toDataURL('image/png');
-        const pdfWidth = pdf.internal.pageSize.getWidth();
-        const pdfHeight = pdf.internal.pageSize.getHeight();
+          pdf = new jsPDF({
+            unit: 'mm',
+            format: 'a4',
+            compress: true
+          });
 
-        const ratio = Math.min(pdfWidth / canvas.width, pdfHeight / canvas.height);
-        const imgWidth = canvas.width * ratio;
-        const imgHeight = canvas.height * ratio;
-        
-        const marginX = ((pdfWidth - imgWidth) / 2) + 3
-        const marginY = (pdfHeight - imgHeight) / 2 - 5;
+          const imgData = canvas.toDataURL('image/png');
+          const pdfWidth = pdf.internal.pageSize.getWidth();
+          const pdfHeight = pdf.internal.pageSize.getHeight();
 
-        pdf.addImage(imgData, 'PNG', marginX, marginY, imgWidth, imgHeight);
+          const ratio = Math.min(pdfWidth / canvas.width, pdfHeight / canvas.height);
+          const imgWidth = canvas.width * ratio;
+          const imgHeight = canvas.height * ratio;
+          
+          const marginX = ((pdfWidth - imgWidth) / 2) + 3
+          const marginY = (pdfHeight - imgHeight) / 2 - 5;
+
+          pdf.addImage(imgData, 'PNG', marginX, marginY, imgWidth, imgHeight);
+        }
 
         const currentFontSize = window.getComputedStyle(cartazObj.descricaoOutput).fontSize;
         const currentTop = window.getComputedStyle(cartazObj.descricaoOutput).top;
@@ -2130,7 +2425,7 @@ rodapeOutput.innerHTML = `
         const encarteAtual = cartazObj.encarteExclusivo || window.opcaoCartazSelecionada || 'GERAL';
 
         if (window.firebaseSaveHandlerCustom) {
-          await window.firebaseSaveHandlerCustom(pdf, cartazObj.descricaoInput.value || '', cartazObj.precoOfertaInput.value || '', cartazObj.dataInicialInput.value || '', cartazObj.dataFinalInput.value || '', currentFontSize, currentTop, cartazObj.precoAntesInput.value || '', cartazObj.cadaInput.value || '', cartazObj.rodapeInput.value || '', false, encarteAtual);
+          await window.firebaseSaveHandlerCustom(pdf, cartazObj.descricaoInput.value || '', cartazObj.precoOfertaInput.value || '', cartazObj.dataInicialInput.value || '', cartazObj.dataFinalInput.value || '', currentFontSize, currentTop, cartazObj.precoAntesInput.value || '', cartazObj.cadaInput.value || '', cartazObj.rodapeInput.value || '', comImagem, encarteAtual);
         } else {
           await savePdfToLocalStorage(
             pdf, 
@@ -2143,11 +2438,14 @@ rodapeOutput.innerHTML = `
             cartazObj.precoAntesInput.value || '',
             cartazObj.cadaInput.value || '',
             cartazObj.rodapeInput.value || '',
-            false
+            comImagem
           );
         }
       }
-      alert(`${cartazesParaSalvar.length} cartaz(es) salvo(s) com sucesso!`);
+
+      const qtdImagem = modos.filter(m => m === true).length;
+      const qtdTexto = cartazesParaSalvar.length - qtdImagem;
+      alert(`${cartazesParaSalvar.length} cartaz(es) salvo(s) com sucesso!\n${qtdImagem} com imagem e ${qtdTexto} somente texto.`);
     } catch (erro) {
       console.error("Erro ao salvar todos os cartazes:", erro);
       alert("Ocorreu um erro ao salvar todos os cartazes.");
@@ -2241,76 +2539,73 @@ rodapeOutput.innerHTML = `
   import { getDatabase, ref, push, onValue, remove, set, onDisconnect } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
 
  
-  const PROJETOS_FIREBASE = [
+const PROJETOS_FIREBASE = [
 {
       nome: "Projeto 1",
       config: {
-
-        apiKey: "AIzaSyC1Bi4bZ6JSyFEnw-uV9rzHoxdu1Oyhtk4",
-        authDomain: "placas-miramar-1.firebaseapp.com",
-        databaseURL: "https://placas-miramar-1-default-rtdb.firebaseio.com",
-        projectId: "placas-miramar-1",
-        storageBucket: "placas-miramar-1.firebasestorage.app",
-        messagingSenderId: "471001231253",
-        appId: "1:471001231253:web:e5493e27e6dd95bfb9509c",
-        measurementId: "G-3P1HKXGSDL"
-
+  apiKey: "AIzaSyDYp_OhDeBikLPega_UE9A92Llh2FQ5h3Q",
+  authDomain: "miramar1-5c3ea.firebaseapp.com",
+  databaseURL: "https://miramar1-5c3ea-default-rtdb.firebaseio.com",
+  projectId: "miramar1-5c3ea",
+  storageBucket: "miramar1-5c3ea.firebasestorage.app",
+  messagingSenderId: "280002047643",
+  appId: "1:280002047643:web:e1fc887601f4f7aa27603e",
+  measurementId: "G-T23XE11K31"
       }
     },
     {
       nome: "Projeto 2",
       config: {
-  apiKey: "AIzaSyCwK7ZmsjOtqGhDNy_XxVnD69dzT0_ium4",
-  authDomain: "placas-de-ofertas.firebaseapp.com",
-  databaseURL: "https://placas-de-ofertas-default-rtdb.firebaseio.com",
-  projectId: "placas-de-ofertas",
-  storageBucket: "placas-de-ofertas.firebasestorage.app",
-  messagingSenderId: "325888939137",
-  appId: "1:325888939137:web:654eeb462bd53b45392980",
-  measurementId: "G-JCHTNEWRDH"
+  apiKey: "AIzaSyDZMQqmcs0jBMaO8ozSULPzQ0Ukyevgkqw",
+  authDomain: "miramar2-6135a.firebaseapp.com",
+  databaseURL: "https://miramar2-6135a-default-rtdb.firebaseio.com",
+  projectId: "miramar2-6135a",
+  storageBucket: "miramar2-6135a.firebasestorage.app",
+  messagingSenderId: "1027545286840",
+  appId: "1:1027545286840:web:7380be2020f2df50708c4d",
+  measurementId: "G-M0S1CHRVS7"
       }
     },
     {
       nome: "Projeto 3",
       config: {
-  apiKey: "AIzaSyDMilmB7PaX0p7UtWxizPMVcWwtYMRwOLw",
-  authDomain: "placas-miramar-4.firebaseapp.com",
-  databaseURL: "https://placas-miramar-4-default-rtdb.firebaseio.com",
-  projectId: "placas-miramar-4",
-  storageBucket: "placas-miramar-4.firebasestorage.app",
-  messagingSenderId: "781273594751",
-  appId: "1:781273594751:web:09cb9e8cfaef874949b84a",
-  measurementId: "G-QTQYP71W4Z"
+  apiKey: "AIzaSyC4Tn2xT0rrM8b2Uuwq9mVCz9zzjUB4SA8",
+  authDomain: "miramar3-f5959.firebaseapp.com",
+  databaseURL: "https://miramar3-f5959-default-rtdb.firebaseio.com",
+  projectId: "miramar3-f5959",
+  storageBucket: "miramar3-f5959.firebasestorage.app",
+  messagingSenderId: "684721436249",
+  appId: "1:684721436249:web:0afb5c640ef068886e6348",
+  measurementId: "G-4KQ231MGCK"
       }
     },
     {
       nome: "Projeto 4",
       config: {
-        apiKey: "AIzaSyCEfHeoEbA0r5tgo37bo_faEhdYVN_WQh4",
-        authDomain: "placas-miramar-2.firebaseapp.com",
-        databaseURL: "https://placas-miramar-2-default-rtdb.firebaseio.com",
-        projectId: "placas-miramar-2",
-        storageBucket: "placas-miramar-2.firebasestorage.app",
-        messagingSenderId: "996269238406",
-        appId: "1:996269238406:web:930c973ead996aa2a10907",
-        measurementId: "G-QCEV1WG01E"
+  apiKey: "AIzaSyARuiIBdiFlN0GnVlullPcZLjUmIt3isEQ",
+  authDomain: "miramar4-f60eb.firebaseapp.com",
+  databaseURL: "https://miramar4-f60eb-default-rtdb.firebaseio.com",
+  projectId: "miramar4-f60eb",
+  storageBucket: "miramar4-f60eb.firebasestorage.app",
+  messagingSenderId: "395056044232",
+  appId: "1:395056044232:web:f9e42e0e3c7c121fa8adfd",
+  measurementId: "G-G9SB29LZNG"
       }
     },
     {
       nome: "Projeto 5",
       config: {
-  apiKey: "AIzaSyAR9020vfA4spwUDDlROKX2fkgGERBe_20",
-  authDomain: "placas-miramar.firebaseapp.com",
-  databaseURL: "https://placas-miramar-default-rtdb.firebaseio.com",
-  projectId: "placas-miramar",
-  storageBucket: "placas-miramar.firebasestorage.app",
-  messagingSenderId: "611670665545",
-  appId: "1:611670665545:web:57d78165697836ac72d298",
-  measurementId: "G-3D7E6LQW25"
+  apiKey: "AIzaSyBjJ7ZMG36p8ZfTtpKeZpEgsktfucJfybE",
+  authDomain: "miramar5-9ce03.firebaseapp.com",
+  databaseURL: "https://miramar5-9ce03-default-rtdb.firebaseio.com",
+  projectId: "miramar5-9ce03",
+  storageBucket: "miramar5-9ce03.firebasestorage.app",
+  messagingSenderId: "510837566934",
+  appId: "1:510837566934:web:67a9d79e816cab02d24877",
+  measurementId: "G-E1M31KSBQH"
       }
     },
   ];
-
 
   // Inicializa os 5 projetos. O Projeto 1 continua sendo o principal.
   const appsFirebase = PROJETOS_FIREBASE.map((projeto, indice) =>
@@ -2493,7 +2788,8 @@ rodapeOutput.innerHTML = `
         dateStr,
         timeStr,
         lojaText: window.lojaSelecionadaSessao || 'Não informada',
-        timestamp: now.getTime()
+        timestamp: now.getTime(),
+        comImagem: comImagem === true // true = salvo com texto e imagem de fundo (o datas.html mostra o selo "COM IMAGEM")
       };
 
       const newPosterRef = await push(customCartazesRef, dataToPush);
@@ -2589,6 +2885,221 @@ rodapeOutput.innerHTML = `
       console.log("Erro ao obter localização");
     }
   }
+
+  // =====================================================================
+  // PAINEL ADMINISTRATIVO (admin.html): aplica aqui o que o admin configurou para o index.html
+  // Lê do mesmo projeto Firebase do período usado pelo admin.html e pelo datas.html.
+  // =====================================================================
+  (function () {
+    const PREVIEW = /admin-preview/.test(location.search); // quadro do seletor do admin: nada é ocultado nem bloqueado
+    const DURACAO = 168 * 60 * 60 * 1000;
+    const INICIO = new Date("2026-09-22T00:00:00-03:00").getTime();
+    let idx = Math.floor(Math.max(0, Date.now() - INICIO) / DURACAO) % PROJETOS_FIREBASE.length;
+    const c = PROJETOS_FIREBASE[idx].config;
+    if (![c.apiKey, c.authDomain, c.databaseURL, c.projectId, c.appId].every(v => typeof v === 'string' && v.trim() !== '' && !v.includes('COLE_AQUI'))) idx = 0;
+    const dbCfg = databasesFirebase[idx];
+    const cfg = k => ref(dbCfg, 'configuracoes/' + k);
+
+    // ----- Visibilidade (botões, inputs, cabeçalhos) + div's ocultas pela classe -----
+    const st = document.createElement('style'); st.id = 'adm-index-style'; document.head.appendChild(st);
+    let vis = {}, divs = [];
+    function aplicarVisibilidade() {
+      if (PREVIEW) { st.textContent = ''; return; }
+      const regras = Object.values(vis.__css || {}).filter(x => typeof x === 'string' && x.trim());
+      const classes = Object.values(divs || {}).filter(x => typeof x === 'string' && /^[A-Za-z_][\w-]*$/.test(x)).map(x => '.' + x);
+      st.textContent = [...regras, ...classes].map(sel => `${sel} { display:none !important; }`).join('\n');
+    }
+    onValue(cfg('visibilidadeIndex'), snap => { vis = snap.exists() ? (snap.val() || {}) : {}; aplicarVisibilidade(); });
+    onValue(cfg('divsOcultasIndex'), snap => { divs = snap.exists() ? (snap.val() || []) : []; aplicarVisibilidade(); });
+
+    // ----- Funções por tipo de placa -----
+    let perm = {};
+    const mapa = () => (perm.__map && typeof perm.__map === 'object') ? perm.__map : {};
+    function tipoDe(el) {
+      const m = /(\d+)$/.exec(el.id || '');           // botões de cada cartaz terminam com o número dele
+      if (m) { const p = document.getElementById('cartaz' + m[1]); const t = p && p.getAttribute('data-encarte'); if (t) return t; }
+      return window.opcaoCartazSelecionada || '';      // botões gerais: usa o encarte escolhido
+    }
+    const permitido = (f, tipo) => !tipo || perm?.[f]?.[tipo] !== false; // ausência = permitido
+    function aplicarPermissoes() {
+      Object.entries(mapa()).forEach(([f, sels]) => Object.values(sels || {}).forEach(s => {
+        try { document.querySelectorAll(s).forEach(el => el.classList.toggle('funcao-bloqueada', !PREVIEW && !permitido(f, tipoDe(el)))); } catch (_e) {}
+      }));
+    }
+    onValue(cfg('permissoesIndex'), snap => { perm = snap.exists() ? (snap.val() || {}) : {}; aplicarPermissoes(); });
+    let agendado = false;
+    new MutationObserver(() => {
+      if (agendado) return; agendado = true;
+      requestAnimationFrame(() => { agendado = false; aplicarPermissoes(); });
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-encarte'] });
+    // Trava de segurança: mesmo que o botão apareça, o clique não passa se a função estiver desativada.
+    document.addEventListener('click', e => {
+      if (PREVIEW) return;
+      for (const [f, sels] of Object.entries(mapa())) for (const s of Object.values(sels || {})) {
+        let el = null; try { el = e.target.closest(s); } catch (_e) {}
+        if (el && !permitido(f, tipoDe(el))) {
+          e.preventDefault(); e.stopImmediatePropagation();
+          alert('Função desativada pelo administrador para este tipo de placa.');
+          return;
+        }
+      }
+    }, true);
+
+  // ============================================================
+  // GERENCIADOR DE DICAS E ORIENTAÇÕES
+  // ============================================================
+  const admDicasRef = cfg('dicasOrientacaoIndex');
+  window.__dicasOrientacao = {};
+  let orientacaoAtualCleanup = null;
+  let orientacaoTimer = null;
+  let cartazesJaDispararamDicas = false;
+  const escHtml = (v='') => String(v).replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
+  function admNormalizarElementoSelecionado(el) {
+    if (!el) return null;
+    return el.closest('button,a,input,select,textarea,label,th,td,[role="button"]') || el;
+  }
+
+  function orientacaoChave(d){ return `orientacao_${d.id}_${d.atualizadoEm||0}`; }
+  function orientacaoPodeExibir(d){
+    if(d.ativa===false) return false;
+    const k=orientacaoChave(d);
+    if(d.frequencia==='acesso' && sessionStorage.getItem(k)==='1') return false;
+    if(d.frequencia==='dispositivo' && localStorage.getItem(k)==='1') return false;
+    return true;
+  }
+  function orientacaoMarcarExibida(d){ const k=orientacaoChave(d); if(d.frequencia==='acesso') sessionStorage.setItem(k,'1'); if(d.frequencia==='dispositivo') localStorage.setItem(k,'1'); }
+  function orientacaoLimparAtual(){
+    clearTimeout(orientacaoTimer); orientacaoTimer=null;
+    if(orientacaoAtualCleanup){ orientacaoAtualCleanup(); orientacaoAtualCleanup=null; }
+    document.querySelectorAll('.orientacao-balao,.orientacao-overlay,.orientacao-faixa').forEach(x=>x.remove());
+    document.querySelectorAll('.orientacao-destaque-contorno,.orientacao-destaque-piscar,.orientacao-destaque-pulsar').forEach(x=>x.classList.remove('orientacao-destaque-contorno','orientacao-destaque-piscar','orientacao-destaque-pulsar'));
+  }
+  function orientacaoDestacar(el,tipo){ if(!el||tipo==='nenhum')return; el.classList.add(`orientacao-destaque-${tipo}`); }
+
+  // Resolve os alvos de forma robusta para IDs, classes, seletores compostos
+  // e elementos que são recriados dinamicamente (como linhas da tabela).
+  function orientacaoResolverAlvos(d){
+    const seletores=[];
+    if(d.aplicacao==='todos') {
+      if(d.alvoTodos) seletores.push(d.alvoTodos);
+      if(d.alvo) seletores.push(d.alvo);
+      if(d.alvoUnico) seletores.push(d.alvoUnico);
+    } else {
+      if(d.alvoUnico) seletores.push(d.alvoUnico);
+      if(d.alvo) seletores.push(d.alvo);
+      if(d.alvoTodos) seletores.push(d.alvoTodos);
+    }
+
+    for(const seletor of [...new Set(seletores.filter(Boolean))]){
+      try{
+        const encontrados=[...document.querySelectorAll(seletor)];
+        if(encontrados.length){
+          return d.aplicacao==='todos' ? encontrados : [encontrados[0]];
+        }
+      }catch(_e){}
+    }
+    return [];
+  }
+  function orientacaoPosicionarBalao(box,el){
+    const r=el.getBoundingClientRect(), m=12, bw=box.offsetWidth, bh=box.offsetHeight;
+    let left=r.right+m, top=r.top+r.height/2-bh/2;
+    if(left+bw>window.innerWidth-m) left=r.left-bw-m;
+    if(left<m) left=m;
+    top=Math.max(m,Math.min(top,window.innerHeight-bh-m));
+    box.style.left=`${left}px`; box.style.top=`${top}px`;
+  }
+
+  function orientacaoGrupoDa(d){
+    if(!d.sequencia) return [d];
+    return Object.entries(window.__dicasOrientacao||{}).map(([id,x])=>({id,...x})).filter(x=>x.ativa!==false && x.sequencia===d.sequencia).sort((a,b)=>Number(a.ordem||1)-Number(b.ordem||1));
+  }
+
+  function orientacaoExibir(d, grupo=null, indice=0){
+    orientacaoLimparAtual();
+    if(!d || !orientacaoPodeExibir(d)) return;
+    grupo=grupo||orientacaoGrupoDa(d);
+    let alvo=null, alvos=orientacaoResolverAlvos(d);
+    alvo = alvos.find(el=>{
+      const r=el.getBoundingClientRect();
+      return r.width>0 && r.height>0 && r.bottom>=0 && r.top<=window.innerHeight && r.right>=0 && r.left<=window.innerWidth;
+    }) || alvos[0] || null;
+
+    // Balão precisa de um alvo. Se o elemento ainda não existe (ex.: tabela ainda
+    // carregando), tenta novamente por alguns segundos em vez de perder a dica.
+    if(d.tipo==='balao' && !alvo){
+      const tentativas=Number(d.__tentativasAlvo||0);
+      if(tentativas<20){
+        setTimeout(()=>orientacaoExibir({...d,__tentativasAlvo:tentativas+1},grupo,indice),250);
+      } else {
+        // Se um alvo da sequência não existir nesta tela, não trava o tutorial:
+        // pula para a próxima orientação do grupo.
+        const prox=grupo[indice+1];
+        if(prox) orientacaoExibirForcado(prox,grupo,indice+1);
+        else orientacaoLimparAtual();
+      }
+      return;
+    }
+    orientacaoMarcarExibida(d);
+    alvos.forEach(el=>orientacaoDestacar(el,d.destaque||'nenhum'));
+    const temSeq=grupo.length>1;
+    const nav=temSeq?`<div class="orientacao-nav"><span>${indice+1} de ${grupo.length}</span>${indice>0?'<button data-nav="ant">Anterior</button>':''}<button data-nav="prox">${indice===grupo.length-1?'Entendi':'Próxima'}</button></div>`:'';
+    let box;
+    if(d.tipo==='popup'){
+      const ov=document.createElement('div'); ov.className='orientacao-overlay';
+      ov.innerHTML=`<div class="orientacao-popup"><button class="orientacao-fechar" title="Fechar">×</button><h5>${escHtml(d.titulo)}</h5><p>${escHtml(d.texto)}</p>${nav}</div>`;
+      document.body.appendChild(ov); box=ov.querySelector('.orientacao-popup');
+    } else if(d.tipo==='faixa'){
+      box=document.createElement('div'); box.className='orientacao-faixa'; box.innerHTML=`<button class="orientacao-fechar" title="Fechar">×</button><strong>${escHtml(d.titulo)}</strong><div>${escHtml(d.texto).replace(/\n/g,'<br>')}</div>${nav}`; document.body.appendChild(box);
+    } else {
+      box=document.createElement('div'); box.className='orientacao-balao'; box.innerHTML=`<button class="orientacao-fechar" title="Fechar">×</button><h5>${escHtml(d.titulo)}</h5><p>${escHtml(d.texto)}</p>${nav}`; document.body.appendChild(box); orientacaoPosicionarBalao(box,alvo);
+      const repos=()=>orientacaoPosicionarBalao(box,alvo); window.addEventListener('resize',repos); window.addEventListener('scroll',repos,true); orientacaoAtualCleanup=()=>{window.removeEventListener('resize',repos);window.removeEventListener('scroll',repos,true);};
+    }
+    const fechar=()=>orientacaoLimparAtual();
+    const avancar=()=>{
+      const prox=grupo[indice+1];
+      if(prox) orientacaoExibirForcado(prox,grupo,indice+1);
+      else fechar();
+    };
+    // Em uma sequência, fechar a dica atual também continua para a próxima.
+    // Fora de sequência, o X apenas fecha normalmente.
+    box.querySelector('.orientacao-fechar')?.addEventListener('click',()=>{
+      if(grupo.length>1 && indice<grupo.length-1) avancar();
+      else fechar();
+    });
+    box.querySelector('[data-nav="ant"]')?.addEventListener('click',()=>{ const ant=grupo[indice-1]; if(ant) orientacaoExibirForcado(ant,grupo,indice-1); });
+    box.querySelector('[data-nav="prox"]')?.addEventListener('click',avancar);
+    // 5s/10s: avança automaticamente. "Até fechar": avança pelo X ou botão Próxima.
+    if(Number(d.duracao)>0){ orientacaoTimer=setTimeout(avancar,Number(d.duracao)); }
+  }
+
+  function orientacaoExibirForcado(d,grupo,indice){
+    // Dentro de uma sequência, navegação não deve ser bloqueada pela frequência.
+    const freq=d.frequencia; d={...d,frequencia:'sempre'}; orientacaoExibir(d,grupo,indice); d.frequencia=freq;
+  }
+
+  function orientacoesDisparar(quando, gatilhoEl=null){
+    if (PREVIEW) return;
+    const todas=Object.entries(window.__dicasOrientacao||{}).map(([id,d])=>({id,...d})).filter(d=>d.ativa!==false && d.quando===quando);
+    const candidatas=todas.filter(d=>{ if(quando!=='clique') return true; if(!d.gatilho||!gatilhoEl)return false; try{return !!gatilhoEl.closest(d.gatilho);}catch(_e){return false;} });
+    const inicios=candidatas.filter(d=>!d.sequencia || Number(d.ordem||1)===Math.min(...candidatas.filter(x=>x.sequencia===d.sequencia).map(x=>Number(x.ordem||1))));
+    const primeira=inicios.find(orientacaoPodeExibir); if(primeira) orientacaoExibir(primeira);
+  }
+
+  onValue(admDicasRef, snap=>{
+    window.__dicasOrientacao=snap.exists()?snap.val():{};
+    // Dicas de abertura são avaliadas após o Firebase carregar a configuração.
+    setTimeout(()=>orientacoesDisparar('abrir'),150);
+    if(!cartazesJaDispararamDicas){ cartazesJaDispararamDicas=true; setTimeout(()=>orientacoesDisparar('cartazes'),400); }
+  });
+
+  // Usa CAPTURE para as dicas acionadas por clique. Assim botões continuam disparando
+  // a orientação mesmo quando o próprio botão possui listeners que interrompem a propagação.
+  document.addEventListener('click',e=>{
+    if(e.target.closest('.orientacao-balao,.orientacao-overlay,.orientacao-faixa')) return;
+    orientacoesDisparar('clique', admNormalizarElementoSelecionado(e.target));
+  },true);
+  })();
+
   registrarAcesso();
 </script>
 </body>
