@@ -8,6 +8,216 @@
   <link href="https://fonts.googleapis.com/css2?family=Anton&family=Baloo+2:wght@800&family=Oswald:wght@400;700&family=Yatra+One&family=Righteous&family=Concert+One&family=Gidole&family=Londrina+Sketch&family=Winky+Sans:ital,wght@0,300..900;1,300..900&display=swap" rel="stylesheet"> 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+<script src="pdf-lib_min.js" onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js';document.head.appendChild(s);"></script>
+<script>
+// =====================================================================
+// PDF EM ALTA QUALIDADE (cartaz "texto e imagem")
+// Fundo (logo Miramar, OFERTA, moldura) = PDF VETORIAL (fundo-cartaz.pdf, A4)
+// Texto do cartaz = camada transparente em alta resolução (escala 5; cai para 4 e 3 se preciso)
+// Só cartazes salvos COM IMAGEM e do modelo padrão usam o fundo vetorial; os demais seguem o método normal.
+// =====================================================================
+(function () {
+  var ESCALAS = [5, 4, 3];   // 5x ≈ 480 dpi no A4: nitidez de sobra com PDF bem menor que 8x
+  var FUNDOS = { padrao: 'fundo-cartaz.pdf', app: 'fundo-cartaz-app.pdf', avulso: 'fundo-cartaz-preco-normal.pdf' };
+  var cache = {};
+  var MM = 72 / 25.4;
+
+  function aviso(msg) {
+    console.warn(msg);
+    var d = document.createElement('div');
+    d.textContent = msg;
+    d.style.cssText = 'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);max-width:90vw;background:#b00020;color:#fff;padding:10px 16px;border-radius:8px;font:14px Arial,sans-serif;z-index:2147483000;';
+    document.body.appendChild(d);
+    setTimeout(function () { d.remove(); }, 9000);
+  }
+  function ehPdf(buf) {
+    var u = new Uint8Array(buf, 0, 5);
+    return String.fromCharCode.apply(null, u) === '%PDF-';
+  }
+  function base64ParaBuffer(b64) {
+    var bin = atob(b64), u = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return u.buffer;
+  }
+  function carregarScriptFundos() {
+    return new Promise(function (resolve, reject) {
+      if (window.FUNDOS_PDF_B64) return resolve();
+      var s = document.createElement('script');
+      s.src = 'fundos-vetoriais.js';
+      s.onload = function () { resolve(); };
+      s.onerror = function () { reject(new Error('fundos-vetoriais.js não encontrado')); };
+      document.head.appendChild(s);
+    });
+  }
+  // 1º tenta o .pdf ao lado do HTML; 2º usa fundos-vetoriais.js (funciona até abrindo do disco)
+  async function carregarFundo(chave) {
+    if (cache[chave]) return cache[chave];
+    var buf = null;
+    try {
+      var resp = await fetch(FUNDOS[chave]);
+      if (resp.ok) { var b = await resp.arrayBuffer(); if (ehPdf(b)) buf = b; }
+    } catch (e) { /* segue para o plano B */ }
+    if (!buf) {
+      await carregarScriptFundos();
+      var b64 = window.FUNDOS_PDF_B64 && window.FUNDOS_PDF_B64[chave];
+      if (!b64) throw new Error('Fundo vetorial indisponível: ' + chave);
+      buf = base64ParaBuffer(b64);
+    }
+    cache[chave] = buf;
+    return buf;
+  }
+  // Têm versão vetorial: fundo padrão (fundo-cartaz.png), Ofertas do APP (fundo-cartaz-app.png) e Preço Avulso (fundo-cartaz-preço-normal.png)
+  function chaveDoFundo(el) {
+    var bg = window.getComputedStyle(el).backgroundImage || '';
+    try { bg = decodeURIComponent(bg); } catch (e) { /* mantém */ }
+    if (/fundo-cartaz-app\.png/i.test(bg)) return 'app';
+    if (/fundo-cartaz-pre.{1,4}o-normal\.png/i.test(bg)) return 'avulso';
+    return /fundo-cartaz\.png/i.test(bg) ? 'padrao' : null;
+  }
+
+  // Layout de 2 cartazes por folha A4 paisagem (UNIR CARTAZES). Devolve [{x,y,w,h}, {x,y,w,h}] em mm.
+  // Cartaz salvo COM IMAGEM (proporção A4) preenche exatamente a sua metade da folha (148,5 x 210 mm), sem margens.
+  // Cartaz sem imagem mantém o layout antigo (margem de 10 mm).
+  window.hqLayoutPaisagem2 = function (c1, c2) {
+    var PW = 297, PH = 210, margin = 10, maxH = PH - 2 * margin, half = (PW - 3 * margin) / 2, meia = PW / 2;
+    function cheio(c) { return !!c && !!c.__comImagem && Math.abs((c.width / c.height) / (meia / PH) - 1) < 0.03; }
+    function caber(c) { var r = Math.min(half / c.width, maxH / c.height); return { w: c.width * r, h: c.height * r }; }
+    var out = [null, null], maiorH = 0;
+    [c1, c2].forEach(function (c, i) {
+      if (!c) return;
+      if (cheio(c)) { out[i] = { x: i * meia, y: 0, w: meia, h: PH }; }
+      else { var s = caber(c); out[i] = { w: s.w, h: s.h }; maiorH = Math.max(maiorH, s.h); }
+    });
+    var yOff = margin + (maxH - maiorH) / 2;
+    if (out[0] && out[0].x === undefined) { out[0].x = margin; out[0].y = yOff; }
+    if (out[1] && out[1].x === undefined) { out[1].x = PW - margin - out[1].w + 5; out[1].y = yOff; }
+    return out;
+  };
+
+  window.hqItemComImagem = function (item) {
+    return !!item && (item.comImagem === true || item.comImagem === 'true');
+  };
+
+  // Confere se dá para usar o modo vetorial (chame antes de gerar o PDF real).
+  // Só é necessário quando algum dos cartazes foi salvo com imagem.
+  window.hqPreparar = async function (ids) {
+    try {
+      var lista = window.listaCartazesMemoria || {};
+      var precisa = (ids || []).some(function (id) { return window.hqItemComImagem(lista[id]); });
+      if (!precisa) return false;
+      if (!window.PDFLib) throw new Error('pdf-lib não carregou');
+      await carregarFundo('padrao');
+      await carregarFundo('app');
+      await carregarFundo('avulso');
+      return true;
+    } catch (e) {
+      aviso('PDF vetorial indisponível, gerando no método normal (qualidade menor). Motivo: ' + (e && e.message ? e.message : e));
+      return false;
+    }
+  };
+
+  // Captura só o texto do cartaz (fundo escondido). Devolve null se o cartaz não tem fundo vetorial
+  // ou se a captura em alta resolução falhar (o chamador então usa a captura normal).
+  window.hqCapturarCartaz = async function (el, captura) {
+    var chave = chaveDoFundo(el);
+    if (!chave) return null;
+    var props = ['background-image', 'background-color', 'box-shadow'];
+    var salvo = props.map(function (p) { return [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]; });
+    el.style.setProperty('background-image', 'none', 'important');
+    el.style.setProperty('background-color', 'transparent', 'important');
+    el.style.setProperty('box-shadow', 'none', 'important');
+    try {
+      for (var i = 0; i < ESCALAS.length; i++) {
+        try {
+          var c = await captura(ESCALAS[i]);
+          if (!c || !c.width || !c.height) throw new Error('canvas vazio na escala ' + ESCALAS[i]);
+          var blob = await new Promise(function (r) { c.toBlob(r, 'image/png'); });
+          if (!blob) throw new Error('não foi possível gerar o PNG na escala ' + ESCALAS[i]);
+          var png = new Uint8Array(await blob.arrayBuffer());
+          var w = c.width, h = c.height;
+          c.width = 0; c.height = 0; // libera memória
+          return { width: w, height: h, __hqFundo: chave, __hqPng: png, __comImagem: true };
+        } catch (e) { console.warn('Captura do texto falhou na escala ' + ESCALAS[i] + ':', e); }
+      }
+      aviso('Não foi possível gerar o texto em alta resolução; usando a captura normal.');
+      return null;
+    } finally {
+      salvo.forEach(function (s) { if (s[1]) el.style.setProperty(s[0], s[1], s[2]); else el.style.removeProperty(s[0]); });
+    }
+  };
+
+  // Monta o PDF com pdf-lib, com a mesma geometria do PDF normal do Miramar.
+  // layout: 'retrato' (1 cartaz por página A4) ou 'paisagem2' (2 por página A4 paisagem)
+  window.hqMontarPdf = async function (canvases, layout) {
+    var PDFDocument = window.PDFLib.PDFDocument;
+    var doc = await PDFDocument.create();
+    var emb = {};
+    async function fundoEmbutido(chave) {
+      if (!emb[chave]) { var r = await doc.embedPdf(new Uint8Array(await carregarFundo(chave))); emb[chave] = r[0]; }
+      return emb[chave];
+    }
+    async function pngBytes(c) {
+      if (c.__hqPng) return c.__hqPng;
+      var blob = await new Promise(function (r) { c.toBlob(r, 'image/png'); });
+      return new Uint8Array(await blob.arrayBuffer());
+    }
+    // x e yTop em mm a partir do canto superior esquerdo; w e h em mm
+    async function desenhar(page, c, x, yTop, w, h) {
+      var pageH = page.getHeight();
+      var X = x * MM, W = w * MM, H = h * MM, Y = pageH - yTop * MM - H;
+      if (c.__hqFundo) page.drawPage(await fundoEmbutido(c.__hqFundo), { x: X, y: Y, width: W, height: H });
+      page.drawImage(await doc.embedPng(await pngBytes(c)), { x: X, y: Y, width: W, height: H });
+    }
+    function caber(c, boxW, boxH) { var r = Math.min(boxW / c.width, boxH / c.height); return { w: c.width * r, h: c.height * r }; }
+
+    if (layout === 'paisagem2') {
+      var PW = 297, PH = 210, margin = 10, maxH = PH - 2 * margin, half = (PW - 3 * margin) / 2;
+      for (var i = 0; i < canvases.length; i += 2) {
+        var page = doc.addPage([PW * MM, PH * MM]);
+        var c1 = canvases[i], c2 = canvases[i + 1];
+        var L = window.hqLayoutPaisagem2(c1, c2);
+        await desenhar(page, c1, L[0].x, L[0].y, L[0].w, L[0].h);
+        if (c2) await desenhar(page, c2, L[1].x, L[1].y, L[1].w, L[1].h);
+      }
+    } else {
+      var AW = 210, AH = 297;
+      for (var j = 0; j < canvases.length; j++) {
+        var pg = doc.addPage([AW * MM, AH * MM]);
+        var c = canvases[j];
+        if (c.__comImagem) {
+          await desenhar(pg, c, 0, 0, AW, AH);                       // com imagem: folha A4 inteira
+        } else {
+          var s = caber(c, AW, AH);                                  // só texto: mesma margem do PDF normal
+          await desenhar(pg, c, (AW - s.w) / 2 + 3, (AH - s.h) / 2 - 5, s.w, s.h);
+        }
+      }
+    }
+    return await doc.save();
+  };
+
+  // PDF mais leve no método normal: JPEG (qualidade 0.9) em vez de PNG.
+  // JPEG não tem transparência, então o canvas é achatado sobre branco (a folha do PDF já é branca).
+  window.hqJpeg = function (canvas, qualidade) {
+    var t = document.createElement('canvas');
+    t.width = canvas.width; t.height = canvas.height;
+    var x = t.getContext('2d');
+    x.fillStyle = '#ffffff';
+    x.fillRect(0, 0, t.width, t.height);
+    x.drawImage(canvas, 0, 0);
+    var url = t.toDataURL('image/jpeg', qualidade || 0.9);
+    t.width = 0; t.height = 0;
+    return url;
+  };
+
+  window.hqBaixar = function (bytes, nome) {
+    var url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    var a = document.createElement('a');
+    a.href = url; a.download = nome;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+  };
+})();
+</script>
 
   <style>
     :root{
@@ -577,7 +787,8 @@
     #adm-ativar-tudo { background:#2d78c4; color:#fff; }
     #adm-desativar-tudo { background:#c0392b; color:#fff; }
     #adm-sair { background:#59636e; color:#fff; margin-left:auto; }
-    .funcao-bloqueada { opacity:.32 !important; filter:grayscale(1); cursor:not-allowed !important; pointer-events:auto !important; }
+    /* Função desativada pelo ADM = não fica visível para o usuário */
+    .funcao-bloqueada { display:none !important; }
 /* EFEITO DE BOTÃO SENDO PRESSIONADO */
 /* ========================================
    GIFS: SOBEM E AUMENTAM NO HOVER
@@ -713,6 +924,7 @@
       gap:12px;
     }
     #contador-cartazes-selecionados.visivel { display:flex; }
+    #btn-selecionar-todos-filtrados,
     #btn-desmarcar-todos {
       border:1px solid rgba(255,255,255,.65);
       background:#fff;
@@ -725,6 +937,7 @@
       cursor:pointer;
       white-space:nowrap;
     }
+    #btn-selecionar-todos-filtrados:hover,
     #btn-desmarcar-todos:hover { background:#eef3fb; }
 
     /* Permite ordenar pelos selecionados clicando na célula do cabeçalho,
@@ -817,14 +1030,26 @@
        TABELA COM COLUNAS FIXAS — PADRÃO DEFINIDO
        ========================================================= */
     #tabela-container table { table-layout: fixed; }
-    #tabela-container th:nth-child(1), #tabela-container td:nth-child(1) { width: 30px; }
-    #tabela-container th:nth-child(2), #tabela-container td:nth-child(2) { width: 230px; }
-    #tabela-container th:nth-child(3), #tabela-container td:nth-child(3) { width: 90px; }
-    #tabela-container th:nth-child(4), #tabela-container td:nth-child(4) { width: 130px; }
-    #tabela-container th:nth-child(5), #tabela-container td:nth-child(5) { width: 50px; }
-    #tabela-container th:nth-child(6), #tabela-container td:nth-child(6) { width: 40px; }
-    #tabela-container th:nth-child(7), #tabela-container td:nth-child(7) { width: 125px; }
-    #tabela-container th:nth-child(8), #tabela-container td:nth-child(8) { width: 230px; }
+    /* Larguras presas à COLUNA (classe/atributo) e não à posição (nth-child):
+       assim, se o ADM ocultar uma coluna, as demais mantêm a largura correta. */
+    #tabela-container th.col-checkbox,           #tabela-container td.col-checkbox   { width: 30px; }
+    #tabela-container th[data-sort="descricao"], #tabela-container td.col-descricao  { width: 230px; }
+    #tabela-container th[data-sort="tipo"],      #tabela-container td.col-tipo       { width: 90px; }
+    #tabela-container th[data-sort="vigencia"],  #tabela-container td.col-vigencia   { width: 130px; }
+    #tabela-container th[data-sort="preco"],     #tabela-container td.col-preco      { width: 50px; }
+    #tabela-container th[data-sort="loja"],      #tabela-container td.col-loja       { width: 40px; }
+    #tabela-container th[data-sort="salvo"],     #tabela-container td.col-salvo      { width: 125px; }
+    #tabela-container th.col-acoes,              #tabela-container td.col-acoes      { width: 260px; }
+
+    /* Coluna AÇÕES / CÓPIAS: duas áreas de largura FIXA (botões + cópias), iguais no
+       cabeçalho e nas linhas. Ocultar botões não move mais o campo de CÓPIAS. */
+    .acoes-wrap { display: flex; align-items: center; justify-content: center; gap: 6px; }
+    .acoes-botoes { width: 190px; flex: 0 0 190px; display: flex; align-items: center; justify-content: center; }
+    .acoes-copias { width: 54px; flex: 0 0 54px; display: flex; align-items: center; justify-content: center; }
+    th.col-acoes .acoes-botoes, th.col-acoes .acoes-copias { text-align: center; }
+    .acoes-botoes { gap: 4px; }
+    .acoes-botoes > * { margin: 0 !important; } /* o espaçamento agora vem do gap, então o último botão visível fica centralizado */
+    .acoes-copias .input-quantidade-copias { margin: 0; }
 
 
     /* Texto longo das células: corre horizontalmente ao passar o mouse */
@@ -846,6 +1071,17 @@
       white-space: nowrap;
       transform: translateX(0);
       will-change: transform;
+    }
+    /* Selo "COM IMAGEM" fixo, abaixo da descrição (cartaz salvo com imagem de fundo) */
+    .badge-com-imagem {
+      display: inline-block;
+      margin-top: 2px;
+      font-size: 6px;
+      line-height: 1.3;
+      padding: 0 2px;
+      color: green;
+      background-color: #a4ffca;
+      font-style: normal;
     }
     .td-marquee-wrap.tem-overflow:hover .td-marquee-text {
       animation: tdMarquee var(--marquee-duracao, 3s) linear infinite alternate;
@@ -978,6 +1214,91 @@
       #btn-fale-com-suporte { right: 12px; bottom: 12px; padding: 12px 16px; font-size: 14px; }
     }
 
+  
+    /* =========================================================
+       EDITOR DE PRÉ-VISUALIZAÇÃO / EDIÇÃO TEMPORÁRIA DOS CARTAZES
+       ========================================================= */
+    .pve-modal { display:none; position:fixed; inset:0; z-index:12500; background:rgba(0,0,0,.75); padding:14px; box-sizing:border-box; align-items:center; justify-content:center; }
+    .pve-modal.aberto { display:flex; }
+    .pve-box { width:min(1500px,98vw); max-height:96vh; background:#fff; border-radius:12px; overflow:hidden; display:flex; flex-direction:column; box-shadow:0 18px 55px rgba(0,0,0,.4); font-family:Arial,sans-serif; }
+    .pve-header { background:#172033; color:#fff; padding:12px 16px; display:flex; align-items:center; gap:18px; flex-wrap:wrap; }
+    .pve-header h3 { margin:0; font-size:18px; flex:1; min-width:260px; }
+    .pve-formato { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; font-weight:700; }
+    .pve-formato label { display:flex; align-items:center; gap:6px; cursor:pointer; background:rgba(255,255,255,.12); padding:7px 11px; border-radius:7px; }
+    .pve-formato input { accent-color:#ff8a1c; }
+    #pve-x { border:0; background:#fff; color:#172033; width:34px; height:34px; border-radius:6px; font-size:22px; cursor:pointer; }
+    .pve-aviso { background:#fff6e5; border-bottom:1px solid #f1d9a6; color:#6b4a00; font-size:12px; padding:8px 16px; }
+    .pve-cols { display:grid; gap:14px; padding:14px; overflow:auto; background:#eef0f4; }
+    .pve-cols.duas { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .pve-cols.uma { grid-template-columns:minmax(0,900px); justify-content:center; }
+    /* Cada cartaz: editor à esquerda e prévia (canvas) à direita, lado a lado */
+    .pve-col { background:#fff; border:1px solid #d3d8e0; border-radius:10px; padding:12px; min-width:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:0 12px; align-items:start; }
+    .pve-col h4 { grid-column:1 / -1; }
+    .pve-editor { min-width:0; }
+    .pve-prev { position:sticky; top:0; }
+    .pve-col h4 { margin:0 0 8px; color:#213966; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .pve-sel-row { display:flex; gap:8px; align-items:center; margin-bottom:8px; }
+    .pve-sel-row span { font-size:12px; font-weight:700; color:#444; white-space:nowrap; }
+    .pve-sel-row select { flex:1; min-width:0; padding:7px; border:1px solid #cbd2dc; border-radius:6px; font-size:13px; }
+    .pve-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px 9px; }
+    .pve-f { display:flex; flex-direction:column; gap:2px; font-size:11px; color:#444; font-weight:700; min-width:0; }
+    .pve-f input[type=text], .pve-f select, .pve-txt textarea { width:100%; box-sizing:border-box; padding:6px; border:1px solid #cbd2dc; border-radius:5px; font-size:12px; font-family:Arial,sans-serif; background:#fff; }
+    .pve-f.pve-alt span { color:#c0620f; }
+    .pve-f.pve-alt input[type=text], .pve-f.pve-alt select { border-color:#ff8a1c; background:#fff8ef; }
+    .pve-cor-linha { display:flex; gap:4px; }
+    .pve-cor-linha input[type=color] { width:32px; padding:0; border:1px solid #cbd2dc; border-radius:5px; background:#fff; }
+    .pve-txt { display:flex; flex-direction:column; gap:2px; margin-top:8px; font-size:11px; color:#444; font-weight:700; }
+    .pve-txt textarea { min-height:44px; resize:vertical; }
+    .pve-nota { margin-top:6px; font-size:11px; color:#8a5a00; background:#fff6e5; border-radius:5px; padding:5px 7px; }
+    .pve-load { font-size:12px; color:#68727e; padding:10px 0; }
+    .pve-btns { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
+    .pve-btns button, .pve-footer button { border:0; border-radius:7px; padding:9px 13px; font-weight:700; cursor:pointer; font-size:13px; }
+    .pve-rest-el { background:#f39c12; color:#fff; }
+    .pve-rest-all { background:#c0392b; color:#fff; }
+    .pve-prev { background:#d9dde3; border-radius:8px; padding:8px; text-align:center; }
+    .pve-prev canvas { max-width:100%; height:auto; background:#fff; box-shadow:0 2px 10px rgba(0,0,0,.25); cursor:crosshair; }
+    .pve-prev small { display:block; margin-top:5px; color:#59636e; font-size:11px; }
+    .pve-footer { display:flex; align-items:center; gap:10px; padding:11px 16px; border-top:1px solid #ddd; background:#f6f7f9; }
+    #pve-status { flex:1; font-size:12px; color:#59636e; }
+    #pve-cancelar { background:#59636e; color:#fff; }
+    #pve-exp-sel { padding:8px; border:1px solid #cbd2dc; border-radius:7px; font-size:12px; max-width:230px; }
+    #pve-exportar { background:#2d78c4; color:#fff; }
+    .pve-exp-overlay { display:none; position:fixed; inset:0; z-index:12600; background:rgba(0,0,0,.7); align-items:center; justify-content:center; padding:16px; box-sizing:border-box; }
+    .pve-exp-overlay.aberto { display:flex; }
+    .pve-exp-box { width:min(1100px,96vw); max-height:92vh; background:#fff; border-radius:12px; display:flex; flex-direction:column; overflow:hidden; font-family:Arial,sans-serif; }
+    .pve-exp-box header { background:#172033; color:#fff; padding:11px 15px; font-weight:700; display:flex; justify-content:space-between; align-items:center; gap:10px; }
+    .pve-exp-box header button { border:0; background:#fff; color:#172033; width:30px; height:30px; border-radius:6px; font-size:19px; cursor:pointer; }
+    .pve-exp-info { white-space:pre-wrap; max-height:190px; overflow:auto; padding:8px 15px; font-size:12px; color:#59636e; background:#f6f7f9; border-bottom:1px solid #ddd; }
+    .pve-exp-box textarea { flex:1; min-height:380px; border:0; padding:12px; font:12px/1.4 Consolas,monospace; resize:none; outline:none; white-space:pre; }
+    .pve-exp-box footer { display:flex; gap:9px; padding:10px 15px; border-top:1px solid #ddd; background:#f6f7f9; align-items:center; }
+    .pve-exp-box footer span { flex:1; font-size:12px; color:#1f7a45; font-weight:700; }
+    .pve-exp-box footer button { border:0; border-radius:7px; padding:9px 14px; font-weight:700; cursor:pointer; }
+    #pve-exp-copiar { background:#2d78c4; color:#fff; }
+    #pve-exp-baixar { background:#1f7a45; color:#fff; }
+    #pve-aplicar { background:#1f7a45; color:#fff; }
+    /* ---- Modo COMPARAR (PDF salvo x renderização gerada) ---- */
+    .pve-so-cmp { display:none !important; }
+    .pve-modal.comparar .pve-so-cmp { display:flex !important; }
+    .pve-modal.comparar .pve-cols.duas, .pve-modal.comparar .pve-cols.uma { grid-template-columns:minmax(0,1fr); justify-content:stretch; }
+    .pve-modal.comparar .pve-col { grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr); }
+    .pve-modal.comparar.com-dif .pve-col { grid-template-columns:minmax(0,1fr) repeat(3,minmax(0,.85fr)); }
+    .pve-modal.comparar .pve-prev { position:static; }
+    .pve-modal.comparar .pve-prev canvas { cursor:default; }
+    .pve-modal.comparar .pve-prev.pve-gerado canvas { cursor:crosshair; }
+    .pve-prev h5 { margin:0 0 6px; font-size:12px; color:#172033; text-transform:uppercase; letter-spacing:.3px; }
+    .pve-prev.pve-orig h5 { color:#0e6b5a; }
+    .pve-prev.pve-gerado h5 { color:#7a3f9d; }
+    .pve-prev.pve-dif h5 { color:#b03a2e; }
+    .pve-prev .pve-vazio { padding:30px 8px; font-size:12px; color:#68727e; }
+    .pve-orig-attrs { margin-top:8px; text-align:left; }
+    .pve-orig-attrs summary { cursor:pointer; font-size:12px; font-weight:700; color:#0e6b5a; margin-bottom:6px; }
+    .pve-orig-attrs input, .pve-orig-attrs textarea { background:#f1f3f5 !important; color:#444; cursor:not-allowed; }
+    .pve-dif { display:none; }
+    .pve-modal.com-dif .pve-dif { display:block; }
+    .pve-opt-dif { display:none; align-items:center; gap:6px; font-size:12px; font-weight:700; color:#172033; }
+    .pve-modal.comparar .pve-opt-dif { display:flex; }
+    /* Só empilha em telas realmente estreitas (celular) */
+    @media (max-width:640px) { .pve-modal.comparar .pve-col, .pve-modal.comparar.com-dif .pve-col { grid-template-columns:1fr; } }
   </style>
 </head>
 <body>
@@ -986,6 +1307,7 @@
     <a href="index.html" class="btn-voltar">← Voltar à Criar Cartaz</a>
     <div style="display:flex;align-items:center;gap:12px;">
       <h2 style="flex:1;">CARTAZES SALVOS</h2>
+      <a id="btn-painel-admin" href="admin.html" target="_blank" rel="noopener" style="display:none;align-items:center;padding:8px 12px;border-radius:6px;background:#213966;color:#fff;font:700 13px Arial,sans-serif;text-decoration:none;white-space:nowrap;">⚙️ Painel Admin</a>
       <button type="button" id="btn-modo-adm">🔒 Modo ADM</button>
     </div>
 
@@ -1022,6 +1344,8 @@
 <button class="btn-salvar-lote" id="btn-juntar-todos" style="background:#979491; display: inline-flex; align-items: center; gap: 6px; position: relative;" title="Selecione os cartazes e salve todos em PDF único">
   <img src="placaA4.gif" alt="Ícone" style="width: 55px; height: 60px; margin-left:-20px; margin-top: -20px; object-fit: contain;"> 1 página por folha
 </button>
+<button class="btn-salvar-lote" id="btn-preview-editar-cartazes" style="background:#8e44ad; display:none; align-items:center; gap:6px;" title="Pré-visualizar e editar (temporariamente) até 2 cartazes antes de gerar o PDF">✏️ Pré-visualizar / Editar Cartazes</button>
+<button class="btn-salvar-lote" id="btn-comparar-cartazes" style="background:#16a085; display:none; align-items:center; gap:6px;" title="Compara a renderização gerada (2 por folha, 1 por folha e Salvar Nova Data) com o PDF original salvo, com edição temporária">🔍 Comparar com PDF salvo</button>
     </div>
 
     <!-- Painel para Exclusão por Intervalo de Datas -->
@@ -1100,9 +1424,9 @@
             <th class="sortable" data-sort="loja">Loja <span class="sort-icon"></span></th>
             <th class="sortable" data-sort="salvo">Salvo em <span class="sort-icon"></span></th>
 <th class="col-acoes">
-    <div style="display:flex; align-items:center; justify-content:center;">
-        <span style="flex:1;">AÇÕES</span>
-        <span style="width:53px; text-align:center;">CÓPIAS</span>
+    <div class="acoes-wrap">
+        <span class="acoes-botoes">AÇÕES</span>
+        <span class="acoes-copias">CÓPIAS</span>
     </div>
 </th>
           </tr>
@@ -1141,6 +1465,7 @@
 
   <div id="contador-cartazes-selecionados" aria-live="polite">
     <span id="contador-cartazes-selecionados-texto">0 cartazes selecionados</span>
+    <button type="button" id="btn-selecionar-todos-filtrados" title="Seleciona todos os cartazes da lista (todas as páginas), respeitando os filtros ativos">Selecionar todos</button>
     <button type="button" id="btn-desmarcar-todos">Desmarcar todos</button>
   </div>
 
@@ -1230,7 +1555,7 @@
             <button type="button" id="adm-presenca-enviar-refresh" style="padding:8px 11px;border:0;border-radius:6px;background:#c0392b;color:#fff;font-weight:700;cursor:pointer;">⟳ Atualizar selecionados</button>
           </div>
         </div>
-        <div id="adm-presenca-status" style="font:12px Arial,sans-serif;color:#68727e;margin-bottom:8px;">Aguardando conexão com o Firebase…</div>
+        <div id="adm-presenca-status" style="font:12px Arial,sans-serif;color:#68727e;margin-bottom:8px;">Aguardando conexão</div>
         <div style="overflow:auto;border:1px solid #d8dde5;border-radius:8px;background:#fff;">
           <table style="width:100%;min-width:760px;border-collapse:collapse;font:12px Arial,sans-serif;">
             <thead><tr style="background:#213966;color:#fff;">
@@ -1385,8 +1710,11 @@
 
   function expandirSelecionadosPorQuantidade() {
     const expandidos = [];
-    Array.from(window.cartazesSelecionados).forEach(id => {
-      const quantidade = obterQuantidadeCopias(id);
+    // Durante a pré-visualização do editor, usa os cartazes do editor (1 cópia cada)
+    const emPrevia = !!(window.__emPreviewPDF && Array.isArray(window.__previewSelecionados));
+    const idsBase = emPrevia ? window.__previewSelecionados : Array.from(window.cartazesSelecionados);
+    idsBase.forEach(id => {
+      const quantidade = emPrevia ? 1 : obterQuantidadeCopias(id);
       for (let i = 0; i < quantidade; i++) {
         expandidos.push({
           getAttribute: (attr) => attr === 'data-id' ? id : null
@@ -1698,7 +2026,7 @@ function posicionarDica() {
 </script>
 
 <script type="module">
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+  import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
   import { getDatabase, ref, onValue, update, remove, set, onDisconnect } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
 
 // ============================================================
@@ -1718,66 +2046,66 @@ const PROJETOS_FIREBASE = [
 {
       nome: "Projeto 1",
       config: {
-          apiKey: "AIzaSyC1Bi4bZ6JSyFEnw-uV9rzHoxdu1Oyhtk4",
-        authDomain: "placas-miramar-1.firebaseapp.com",
-        databaseURL: "https://placas-miramar-1-default-rtdb.firebaseio.com",
-        projectId: "placas-miramar-1",
-        storageBucket: "placas-miramar-1.firebasestorage.app",
-        messagingSenderId: "471001231253",
-        appId: "1:471001231253:web:e5493e27e6dd95bfb9509c",
-        measurementId: "G-3P1HKXGSDL"
+  apiKey: "AIzaSyDYp_OhDeBikLPega_UE9A92Llh2FQ5h3Q",
+  authDomain: "miramar1-5c3ea.firebaseapp.com",
+  databaseURL: "https://miramar1-5c3ea-default-rtdb.firebaseio.com",
+  projectId: "miramar1-5c3ea",
+  storageBucket: "miramar1-5c3ea.firebasestorage.app",
+  messagingSenderId: "280002047643",
+  appId: "1:280002047643:web:e1fc887601f4f7aa27603e",
+  measurementId: "G-T23XE11K31"
       }
     },
     {
       nome: "Projeto 2",
       config: {
-  apiKey: "AIzaSyDMilmB7PaX0p7UtWxizPMVcWwtYMRwOLw",
-  authDomain: "placas-miramar-4.firebaseapp.com",
-  databaseURL: "https://placas-miramar-4-default-rtdb.firebaseio.com",
-  projectId: "placas-miramar-4",
-  storageBucket: "placas-miramar-4.firebasestorage.app",
-  messagingSenderId: "781273594751",
-  appId: "1:781273594751:web:09cb9e8cfaef874949b84a",
-  measurementId: "G-QTQYP71W4Z"
+  apiKey: "AIzaSyDZMQqmcs0jBMaO8ozSULPzQ0Ukyevgkqw",
+  authDomain: "miramar2-6135a.firebaseapp.com",
+  databaseURL: "https://miramar2-6135a-default-rtdb.firebaseio.com",
+  projectId: "miramar2-6135a",
+  storageBucket: "miramar2-6135a.firebasestorage.app",
+  messagingSenderId: "1027545286840",
+  appId: "1:1027545286840:web:7380be2020f2df50708c4d",
+  measurementId: "G-M0S1CHRVS7"
       }
     },
     {
       nome: "Projeto 3",
       config: {
-apiKey: "AIzaSyCEfHeoEbA0r5tgo37bo_faEhdYVN_WQh4",
-        authDomain: "placas-miramar-2.firebaseapp.com",
-        databaseURL: "https://placas-miramar-2-default-rtdb.firebaseio.com",
-        projectId: "placas-miramar-2",
-        storageBucket: "placas-miramar-2.firebasestorage.app",
-        messagingSenderId: "996269238406",
-        appId: "1:996269238406:web:930c973ead996aa2a10907",
-        measurementId: "G-QCEV1WG01E"
+  apiKey: "AIzaSyC4Tn2xT0rrM8b2Uuwq9mVCz9zzjUB4SA8",
+  authDomain: "miramar3-f5959.firebaseapp.com",
+  databaseURL: "https://miramar3-f5959-default-rtdb.firebaseio.com",
+  projectId: "miramar3-f5959",
+  storageBucket: "miramar3-f5959.firebasestorage.app",
+  messagingSenderId: "684721436249",
+  appId: "1:684721436249:web:0afb5c640ef068886e6348",
+  measurementId: "G-4KQ231MGCK"
       }
     },
     {
       nome: "Projeto 4",
       config: {
-apiKey: "AIzaSyCmOhTHgMHh57whOPojvzNgtBlgMH9JS3I",
-  authDomain: "placa-de-ofertas.firebaseapp.com",
-  databaseURL: "https://placa-de-ofertas-default-rtdb.firebaseio.com",
-  projectId: "placa-de-ofertas",
-  storageBucket: "placa-de-ofertas.firebasestorage.app",
-  messagingSenderId: "434607179238",
-  appId: "1:434607179238:web:761b336dd551fa4ac4c227",
-  measurementId: "G-EH5X5YTTXB"
+  apiKey: "AIzaSyARuiIBdiFlN0GnVlullPcZLjUmIt3isEQ",
+  authDomain: "miramar4-f60eb.firebaseapp.com",
+  databaseURL: "https://miramar4-f60eb-default-rtdb.firebaseio.com",
+  projectId: "miramar4-f60eb",
+  storageBucket: "miramar4-f60eb.firebasestorage.app",
+  messagingSenderId: "395056044232",
+  appId: "1:395056044232:web:f9e42e0e3c7c121fa8adfd",
+  measurementId: "G-G9SB29LZNG"
       }
     },
     {
       nome: "Projeto 5",
       config: {
-        apiKey: "AIzaSyCEfHeoEbA0r5tgo37bo_faEhdYVN_WQh4",
-        authDomain: "placas-miramar-2.firebaseapp.com",
-        databaseURL: "https://placas-miramar-2-default-rtdb.firebaseio.com",
-        projectId: "placas-miramar-2",
-        storageBucket: "placas-miramar-2.firebasestorage.app",
-        messagingSenderId: "996269238406",
-        appId: "1:996269238406:web:930c973ead996aa2a10907",
-        measurementId: "G-QCEV1WG01E"
+  apiKey: "AIzaSyBjJ7ZMG36p8ZfTtpKeZpEgsktfucJfybE",
+  authDomain: "miramar5-9ce03.firebaseapp.com",
+  databaseURL: "https://miramar5-9ce03-default-rtdb.firebaseio.com",
+  projectId: "miramar5-9ce03",
+  storageBucket: "miramar5-9ce03.firebasestorage.app",
+  messagingSenderId: "510837566934",
+  appId: "1:510837566934:web:67a9d79e816cab02d24877",
+  measurementId: "G-E1M31KSBQH"
       }
     },
   ];
@@ -1966,6 +2294,7 @@ limparProjetoFirebaseAnterior();
     return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   }
   async function datasPresencePublicar() {
+    if (/admin-preview/.test(location.search)) return;
     const payload = {
       sessionId: datasPresenceId,
       pagina: 'datas',
@@ -2183,15 +2512,82 @@ limparProjetoFirebaseAnterior();
   window.location.href = 'editar.html';
 };
 
-  window.excluirCartazItem = function(id) {
-    if (confirm('Tem certeza absoluta que deseja excluir de forma permanente este cartaz?')) {
-      const itemRef = ref(db, `cartazes/${id}`);
-      remove(itemRef)
-        .catch((err) => {
-          console.error(err);
-          alert('Erro ao tentar excluir o cartaz do banco de dados.');
-        });
+  // ============================================================
+  // EXCLUSÃO EM TODOS OS PROJETOS FIREBASE
+  // O salvamento grava o mesmo cartaz (mesmo caminho/ID) nos 5 projetos.
+  // A exclusão acontece primeiro no projeto ativo (como sempre foi) e,
+  // em seguida, nos demais projetos. As conexões extras são abertas só
+  // durante a exclusão e encerradas logo depois (deleteApp).
+  // ============================================================
+  const TEMPO_LIMITE_EXCLUSAO_OUTROS_MS = 20000;
+
+  function comTempoLimiteExclusao(promessa, ms) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Tempo esgotado')), ms);
+      promessa.then(
+        valor => { clearTimeout(timer); resolve(valor); },
+        erro => { clearTimeout(timer); reject(erro); }
+      );
+    });
+  }
+
+  // Nunca lança erro. Devolve a lista de projetos em que alguma exclusão falhou:
+  // [{ nome: 'Projeto 2', quantidade: 3 }, ...]
+  async function excluirNosOutrosProjetos(ids) {
+    const lista = Array.from(new Set((ids || []).filter(Boolean)));
+    const falhas = [];
+    if (!lista.length) return falhas;
+
+    const outros = PROJETOS_FIREBASE
+      .map((projeto, indice) => ({ projeto, indice }))
+      .filter(p => p.indice !== firebaseSelecionado.indice && projetoFirebaseEstaConfigurado(p.projeto));
+
+    await Promise.all(outros.map(async ({ projeto, indice }) => {
+      let appExclusao = null;
+      try {
+        appExclusao = initializeApp(projeto.config, `exclusao-${indice}-${Date.now()}`);
+        const dbOutro = getDatabase(appExclusao);
+        const resultados = await Promise.allSettled(
+          lista.map(id => comTempoLimiteExclusao(remove(ref(dbOutro, `cartazes/${id}`)), TEMPO_LIMITE_EXCLUSAO_OUTROS_MS))
+        );
+        const erros = resultados.filter(r => r.status === 'rejected');
+        if (erros.length) {
+          console.error(`[Exclusão] Falha em ${projeto.nome}:`, erros.map(e => e.reason));
+          falhas.push({ nome: projeto.nome, quantidade: erros.length });
+        }
+      } catch (erro) {
+        console.error(`[Exclusão] Falha em ${projeto.nome}:`, erro);
+        falhas.push({ nome: projeto.nome, quantidade: lista.length });
+      } finally {
+        if (appExclusao) { try { await deleteApp(appExclusao); } catch (_) {} }
+      }
+    }));
+
+    return falhas;
+  }
+
+  function textoFalhasOutrosProjetos(falhas) {
+    if (!falhas || !falhas.length) return '';
+    const detalhes = falhas
+      .map(f => `${f.nome} (${f.quantidade} cartaz${f.quantidade === 1 ? '' : 'es'})`)
+      .join(', ');
+    return `\n\nAtenção: a exclusão não foi concluída em: ${detalhes}. ` +
+           `Esses cartazes foram removidos do projeto ativo, mas podem reaparecer quando esse projeto voltar a ser o ativo.`;
+  }
+
+  window.excluirCartazItem = async function(id) {
+    if (!confirm('Tem certeza absoluta que deseja excluir de forma permanente este cartaz?')) return;
+
+    try {
+      await remove(ref(db, `cartazes/${id}`));
+    } catch (err) {
+      console.error(err);
+      alert('Erro ao tentar excluir o cartaz do banco de dados.');
+      return;
     }
+
+    const aviso = textoFalhasOutrosProjetos(await excluirNosOutrosProjetos([id]));
+    if (aviso) alert(aviso.trim());
   };
 
   // Lógica do botão de exclusão por intervalo de datas do salvamento
@@ -2246,19 +2642,36 @@ limparProjetoFirebaseAnterior();
       loadingOverlay.style.display = 'flex';
       loadingText.textContent = `Excluindo ${cartazesParaExcluir.length} cartazes por intervalo...`;
 
+      const excluidosAtivo = [];
+      let erroAtivo = false;
+      let falhasOutros = [];
+
       try {
         for (const id of cartazesParaExcluir) {
           const itemRef = ref(db, `cartazes/${id}`);
           await remove(itemRef);
+          excluidosAtivo.push(id);
         }
-        document.getElementById('excluir-data-inicial').value = '';
-        document.getElementById('excluir-data-final').value = '';
-        alert(`${cartazesParaExcluir.length} cartazes foram excluídos com sucesso!`);
       } catch (err) {
+        erroAtivo = true;
         console.error(err);
-        alert('Ocorreu um erro ao tentar excluir os cartazes do intervalo selecionado.');
+      }
+
+      try {
+        // Propaga aos demais projetos tudo o que já saiu do projeto ativo.
+        loadingText.textContent = 'Finalizando...';
+        falhasOutros = await excluirNosOutrosProjetos(excluidosAtivo);
       } finally {
         loadingOverlay.style.display = 'none';
+      }
+
+      const avisoFalhas = textoFalhasOutrosProjetos(falhasOutros);
+      if (erroAtivo) {
+        alert('Ocorreu um erro ao tentar excluir os cartazes do intervalo selecionado.' + avisoFalhas);
+      } else {
+        document.getElementById('excluir-data-inicial').value = '';
+        document.getElementById('excluir-data-final').value = '';
+        alert(`${cartazesParaExcluir.length} cartazes foram excluídos com sucesso!` + avisoFalhas);
       }
     }
   });
@@ -2280,20 +2693,38 @@ limparProjetoFirebaseAnterior();
       loadingOverlay.style.display = 'flex';
       loadingText.textContent = 'Excluindo cartazes selecionados...';
 
+      const excluidosAtivo = [];
+      let erroAtivo = false;
+      let falhasOutros = [];
+
       try {
         for (const cb of selecionados) {
           const id = cb.getAttribute('data-id');
           const itemRef = ref(db, `cartazes/${id}`);
           await remove(itemRef);
+          excluidosAtivo.push(id);
           window.cartazesSelecionados.delete(id);
         }
         document.getElementById('select-all-cartazes').checked = false;
         atualizarContadorSelecionados();
       } catch (err) {
+        erroAtivo = true;
         console.error(err);
-        alert('Ocorreu um erro ao tentar excluir os cartazes selecionados.');
+      }
+
+      try {
+        // Propaga aos demais projetos tudo o que já saiu do projeto ativo.
+        loadingText.textContent = 'Finalizando...';
+        falhasOutros = await excluirNosOutrosProjetos(excluidosAtivo);
       } finally {
         loadingOverlay.style.display = 'none';
+      }
+
+      const avisoFalhas = textoFalhasOutrosProjetos(falhasOutros);
+      if (erroAtivo) {
+        alert('Ocorreu um erro ao tentar excluir os cartazes selecionados.' + avisoFalhas);
+      } else if (avisoFalhas) {
+        alert(avisoFalhas.trim());
       }
     }
   });
@@ -2419,7 +2850,8 @@ limparProjetoFirebaseAnterior();
         loja: item.lojaText || 'Não informada', // Captura o campo salvo pelo index.html
         salvoTexto: `${item.dateStr} às ${item.timeStr}`,
         timestamp: item.timestamp || 0,
-        base64: item.base64
+        base64: item.base64,
+        comImagem: (item.comImagem === true || item.comImagem === 'true')
       }
         });
 
@@ -2439,6 +2871,9 @@ limparProjetoFirebaseAnterior();
       const matchLoja = !valFiltroLoja || row.loja.toLowerCase() === valFiltroLoja;
       return matchTipo && matchDesc && matchPreco && matchVigenciaFinal && matchLoja;
     });
+
+    // Guarda os IDs de TODOS os cartazes que passam nos filtros (todas as páginas)
+    window.idsCartazesFiltrados = itensArray.map(row => row.id);
 
     if (itensArray.length === 0) {
       tabelaContainer.style.display = 'none';
@@ -2552,13 +2987,15 @@ document.getElementById('last-page').disabled =
 
       tr.innerHTML = `
         <td class="col-checkbox"><input type="checkbox" class="cartaz-select-item" data-id="${row.id}" ${window.cartazesSelecionados.has(row.id) ? 'checked' : ''}></td>
-        <td class="col-descricao"><span class="td-marquee-wrap"><span class="td-marquee-text">${row.descricao}</span></span></td>
+        <td class="col-descricao"><span class="td-marquee-wrap"><span class="td-marquee-text">${row.descricao}</span></span>${row.comImagem ? '<span class="badge-com-imagem">COM IMAGEM</span>' : ''}</td>
         <td class="col-tipo" style="color: ${corDoTipo};"><span class="td-marquee-wrap"><span class="td-marquee-text">${row.tipo === "PREÇO AVULSO" ? "PLACA AVULSA" : row.tipo}</span></span></td>
         <td class="col-vigencia"><span class="td-marquee-wrap"><span class="td-marquee-text">${row.vigencia}</span></span></td>
         <td class="col-preco"><span class="td-marquee-wrap"><span class="td-marquee-text">${row.precoTexto}</span></span></td>
         <td class="col-loja" style="font-weight: bold; color: #555;"><span class="td-marquee-wrap"><span class="td-marquee-text">${row.loja}</span></span></td> <td class="col-salvo"><span class="td-marquee-wrap"><span class="td-marquee-text">${row.salvoTexto}</span></span></td>
         <td class="col-acoes">
-          <a href="${pdfUrl}" target="_blank" class="btn-visualizar" title="Visualizar">
+          <div class="acoes-wrap">
+            <div class="acoes-botoes">
+<a href="${pdfUrl}" target="_blank" class="btn-visualizar" title="Visualizar">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
         <circle cx="12" cy="12" r="3"></circle>
@@ -2584,7 +3021,11 @@ document.getElementById('last-page').disabled =
         <line x1="14" y1="11" x2="14" y2="17"></line>
     </svg>
 </button>
+            </div>
+            <div class="acoes-copias">
 <input type="number" class="input-quantidade-copias" data-id="${row.id}" min="1" step="1" value="${obterQuantidadeCopias(row.id)}" title="Quantidade de cópias deste cartaz na exportação">
+            </div>
+          </div>
         </td>
       `;
 
@@ -2853,6 +3294,23 @@ document.getElementById('last-page').addEventListener('click', () => {
     // Não reordena automaticamente ao selecionar/desmarcar.
   });
 
+  // Seleciona TODOS os cartazes da lista filtrada, em todas as páginas da paginação.
+  // Adiciona à seleção existente (não substitui) e não reordena a tabela.
+  document.getElementById('btn-selecionar-todos-filtrados').addEventListener('click', () => {
+    const ids = Array.isArray(window.idsCartazesFiltrados)
+      ? window.idsCartazesFiltrados
+      : Object.keys(window.listaCartazesMemoria || {});
+    ids.forEach(id => window.cartazesSelecionados.add(id));
+
+    // Atualiza os checkboxes da página atual
+    document.querySelectorAll('.cartaz-select-item').forEach(cb => {
+      if (window.cartazesSelecionados.has(cb.getAttribute('data-id'))) cb.checked = true;
+    });
+
+    atualizarCheckboxSelecionarTodos();
+    atualizarContadorSelecionados();
+  });
+
   // Desmarca TODOS os cartazes selecionados, inclusive os que estão em outras páginas.
   document.getElementById('btn-desmarcar-todos').addEventListener('click', () => {
     window.cartazesSelecionados.clear();
@@ -2874,19 +3332,22 @@ document.getElementById('last-page').addEventListener('click', () => {
   // Ação de salvamento em lote dos itens selecionados
 
 document.getElementById('btn-salvar-lote').addEventListener('click', async () => {
-  const selecionados = Array.from(window.cartazesSelecionados).map(id => ({
+  // Modo prévia (editor/comparador do MODO ADM): só renderiza, NÃO grava no Firebase nem gera PDF
+  const emPrevia = !!(window.__emPreviewPDF && Array.isArray(window.__previewSelecionados));
+  const selecionados = (emPrevia ? window.__previewSelecionados.slice() : Array.from(window.cartazesSelecionados)).map(id => ({
     getAttribute: (attr) => attr === 'data-id' ? id : null
   }));
 
   if (selecionados.length === 0) {
     alert('Por favor, selecione ao menos um cartaz na tabela usando o checkbox!');
+    if (emPrevia && typeof window.__previewFim === 'function') window.__previewFim();
     return;
   }
 
-  const inputIni = document.getElementById('lote-data-inicial').value;
-  const inputFim = document.getElementById('lote-data-final').value;
+  let inputIni = document.getElementById('lote-data-inicial').value;
+  let inputFim = document.getElementById('lote-data-final').value;
 
-  if (!inputFim) {
+  if (!inputFim && !emPrevia) {
     alert('A Nova Data Final é obrigatória para processar a alteração.');
     return;
   }
@@ -2906,6 +3367,9 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
 
   try {
     let contador = 0;
+    const acc = [];
+    // PDF vetorial (fundo) + texto em alta resolução para cartazes salvos com imagem
+    window.__hqAtivo = emPrevia ? false : await window.hqPreparar(selecionados.map(cb => cb.getAttribute('data-id')));
 
     for (const cb of selecionados) {
       contador++;
@@ -2915,6 +3379,15 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
       if (!item) {
         console.warn(`Cartaz ${id} não encontrado na memória. Pulando.`);
         continue;
+      }
+
+      // Prévia: usa as datas do painel (ou, se vazias, as datas do próprio cartaz)
+      if (emPrevia) {
+        const hoje = new Date().toISOString().slice(0, 10);
+        const iniPainel = document.getElementById('lote-data-inicial').value;
+        const fimPainel = document.getElementById('lote-data-final').value;
+        inputFim = fimPainel || item.dataFinal || item.dataInicial || hoje;
+        inputIni = fimPainel ? iniPainel : (item.dataFinal ? (item.dataInicial || '') : '');
       }
 
       loadingText.textContent =
@@ -3092,8 +3565,10 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
       const isOfertaDoDia = encarteAtual === 'OFERTA DO DIA';
       const stackRender = document.getElementById('price-stack-render');
 
-      // Fundo correto para cada modelo.
-      if (
+      // Fundo correto para cada modelo (só se o cartaz foi salvo originalmente com imagem).
+      if (!window.hqItemComImagem(item)) {
+        cartazRender.style.backgroundImage = 'none';
+      } else if (
         encarteAtual === 'PREÇO AVULSO' ||
         encarteAtual === 'PLACA AVULSA'
       ) {
@@ -3451,50 +3926,72 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
         }
       } else {
         rodOut.style.top = '';
+        rodOut.style.bottom = '18px'; // add
+        rodOut.style.left = '10px'; // add
+        rodOut.style.right = '20px'; // add
       }
 
       // 10. Renderiza o cartaz sem abrir janela de visualização.
       const containerRender = document.getElementById('card-render');
       const { jsPDF } = window.jspdf;
 
-      const canvas = await html2canvas(containerRender, {
+      // Ponto único de captura (aplica, só durante a captura, as edições temporárias do editor)
+      // Cartaz salvo com imagem: captura o cartaz inteiro (com o fundo); senão, só o miolo (como antes)
+      const comImg = window.hqItemComImagem(item);
+      const canvas = await window.__renderPDFCanvas(comImg ? document.getElementById('cartaz-render') : containerRender, {
         scale: 3,
         useCORS: true,
         backgroundColor: null
-      });
+      }, id, 'salvar');
+      canvas.__comImagem = comImg;
 
-      const pdf = new jsPDF({
-        unit: 'mm',
-        format: 'a4',
-        compress: true
-      });
+      // Modo prévia: acumula o canvas real e NÃO monta o PDF nem grava no Firebase
+      if (emPrevia) { acc.push({ canvas, id }); continue; }
 
-      const imgData = canvas.toDataURL('image/png');
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      const pdfHeight = pdf.internal.pageSize.getHeight();
+      let pdfBlob;
+      if (window.__hqAtivo) {
+        // Fundo vetorial + texto em alta resolução
+        pdfBlob = new Blob([await window.hqMontarPdf([canvas], 'retrato')], { type: 'application/pdf' });
+      } else {
+        const pdf = new jsPDF({
+          unit: 'mm',
+          format: 'a4',
+          compress: true
+        });
 
-      const ratio = Math.min(
-        pdfWidth / canvas.width,
-        pdfHeight / canvas.height
-      );
+        const imgData = window.hqJpeg(canvas);
+        const pdfWidth = pdf.internal.pageSize.getWidth();
+        const pdfHeight = pdf.internal.pageSize.getHeight();
 
-      const imgWidth = canvas.width * ratio;
-      const imgHeight = canvas.height * ratio;
+        if (comImg) {
+          // Com imagem: folha A4 inteira (igual ao "Salvar com Imagem" do index)
+          pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight);
+        } else {
+          const ratio = Math.min(
+            pdfWidth / canvas.width,
+            pdfHeight / canvas.height
+          );
 
-      const marginX = ((pdfWidth - imgWidth) / 2) + 3;
-      const marginY = ((pdfHeight - imgHeight) / 2) - 5;
+          const imgWidth = canvas.width * ratio;
+          const imgHeight = canvas.height * ratio;
 
-      pdf.addImage(
-        imgData,
-        'PNG',
-        marginX,
-        marginY,
-        imgWidth,
-        imgHeight
-      );
+          const marginX = ((pdfWidth - imgWidth) / 2) + 3;
+          const marginY = ((pdfHeight - imgHeight) / 2) - 5;
+
+          pdf.addImage(
+            imgData,
+            'JPEG',
+            marginX,
+            marginY,
+            imgWidth,
+            imgHeight
+          );
+        }
+
+        pdfBlob = pdf.output('blob');
+      }
 
       // 11. Converte o PDF para Base64 e atualiza o Firebase.
-      const pdfBlob = pdf.output('blob');
       const novaBase64 = await blobToBase64(pdfBlob);
 
       const now = new Date();
@@ -3512,6 +4009,13 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
       });
     }
 
+    if (emPrevia) {
+      const cbPrev = window.__previewCB;
+      window.__previewCB = null;
+      if (typeof cbPrev === 'function') cbPrev({ formato: 'salvar', items: acc });
+      return;
+    }
+
     alert('Todos os cartazes selecionados foram atualizados e salvos com sucesso!');
 
     window.cartazesSelecionados.clear();
@@ -3527,7 +4031,9 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
     console.error(err);
     alert('Ocorreu um erro crítico durante o processamento em lote dos cartazes.');
   } finally {
+    window.__hqAtivo = false;
     loadingOverlay.style.display = 'none';
+    if (emPrevia && typeof window.__previewFim === 'function') window.__previewFim();
   }
 });
 
@@ -3536,7 +4042,7 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
     // Expande cada cartaz conforme a quantidade de cópias informada na tabela
     const selecionados = expandirSelecionadosPorQuantidade();
     
-    if (selecionados.length < 2) {
+    if (selecionados.length < 2 && !window.__emPreviewPDF) {
       alert('Selecione cartazes cuja quantidade total de cópias seja pelo menos 2.');
       return;
     }
@@ -3561,6 +4067,7 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
 
     try {
       const { jsPDF } = window.jspdf;
+      window.__hqAtivo = window.__emPreviewPDF ? false : await window.hqPreparar(selecionados.map(cb => cb.getAttribute('data-id')));
       const canvases = [];
       const infoCartazes = [];
 
@@ -3715,10 +4222,15 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
 
         const cartazRender = document.getElementById('cartaz-render');
         const appMode = (encarteAtual === 'OFERTAS APP');
+        // Toggle do Painel Admin: se ativo, OFERTA APP usa no unir o mesmo layout do juntar-todos
+        const appUnif = appMode && window.__ofertaAppUnificada === true;
         const isOfertaDoDia = (encarteAtual === 'OFERTA DO DIA');
         const stackRender = document.getElementById('price-stack-render');
 
-        if (encarteAtual === 'PREÇO AVULSO' || encarteAtual === 'PLACA AVULSA') {
+        // Só aplica a imagem de fundo se o cartaz foi salvo originalmente com imagem
+        if (!window.hqItemComImagem(item)) {
+            cartazRender.style.backgroundImage = 'none';
+        } else if (encarteAtual === 'PREÇO AVULSO' || encarteAtual === 'PLACA AVULSA') {
             cartazRender.style.backgroundImage = "url('fundo-cartaz-preço-normal.png')";
         } else if (appMode) {
             cartazRender.style.backgroundImage = "url('fundo-cartaz-app.png')";
@@ -3744,7 +4256,19 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
 
         const textLength = dOut.textContent.length;
 
-        if (appMode) {
+        if (appUnif) {
+            // [Toggle admin] OFERTA APP idêntica ao btn-juntar-todos
+            if (!item.customFontSize || !item.customTop) {
+                let fsU;
+                if (textLength <= 10) fsU = 58;
+                else if (textLength <= 15) fsU = 48;
+                else if (textLength <= 25) fsU = 45;
+                else if (textLength <= 35) fsU = 40;
+                else fsU = 40;
+                dOut.style.fontSize = fsU + 'px';
+                dOut.style.top = '235px';
+            }
+        } else if (appMode) {
             // No btn-unir-cartazes, TODO cartaz OFERTAS APP é normalizado
             // para a estrutura reduzida do index(antigo), independentemente
             // de ter sido criado no index.html ou no index(antigo).html.
@@ -3779,7 +4303,42 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
 
         const precoOfertaVal = item.precoText || '';
         const parts = formatPtBrToParts(precoOfertaVal);
-        if (appMode) {
+        if (appUnif) {
+            // [Toggle admin] OFERTA APP idêntica ao btn-juntar-todos
+            if (parts.reais.length >= 3) {
+                rOut.style.fontSize = '60px';
+                rOut.style.transform = 'scaleY(1.5)';
+                rOut.style.letterSpacing = '-2px';
+                rOut.style.marginTop = '20px';
+                cOut.style.fontSize = '50px';
+                if(stackRender) stackRender.style.marginTop = '20px';
+                rsOut.style.left = '-16px';
+                rsOut.style.marginTop = '-1px';
+                rsOut.style.fontSize = '30px';
+                rOut.style.top = '';
+            } else if (parts.reais.length === 2) {
+                rOut.style.fontSize = '100px';
+                rOut.style.transform = 'scaleY(1)';
+                rOut.style.letterSpacing = '-5px';
+                rOut.style.marginTop = '0px';
+                cOut.style.fontSize = '60px';
+                if(stackRender) stackRender.style.marginTop = '0px';
+                rsOut.style.left = '-10px';
+                rsOut.style.marginTop = '-15px';
+                rsOut.style.fontSize = '30px';
+                rOut.style.top = '';
+            } else {
+                rOut.style.fontSize = '100px';
+                rOut.style.transform = 'scaleY(1)';
+                rsOut.style.left = '-30px';
+                rsOut.style.marginTop = '-15px';
+                rsOut.style.fontSize = '30px';
+                cOut.style.fontSize = '60px';
+                rOut.style.letterSpacing = '';
+                if(stackRender) stackRender.style.marginTop = '0px';
+                rOut.style.top = '270px';
+            }
+        } else if (appMode) {
             if (parts.reais.length >= 3) {
                 rOut.style.fontSize = '95px';
                 rOut.style.transform = 'scaleY(1.5)';
@@ -3848,7 +4407,34 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
             const charsLeftOfComma = parteInteira.length;
             if (!isNaN(vAntes)) {
                 const valorFormatadoAntes = vAntes.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                if (appMode) {
+                if (appUnif) {
+                    // [Toggle admin] OFERTA APP idêntica ao btn-juntar-todos
+                    if (charsLeftOfComma >= 3) {
+                        pAntigoOut.innerHTML = `DE: <span style="font-size:25px;">R$ </span>${valorFormatadoAntes}`;
+                        pAntigoOut.style.position = 'relative';
+                        pAntigoOut.style.top = '330px';
+                        pAntigoOut.style.right = '0px';
+                        pAntigoOut.style.color = '#1a1a1ad1';
+                        pAntigoOut.style.fontFamily = "'Baloo 2'";
+                        pAntigoOut.style.fontSize = '40px';
+                        pAntigoOut.style.margin = '6px 0 8px 0';
+                        areaPreco.style.top = '320px';
+                    } else {
+                        pAntigoOut.innerHTML = `DE: <span style="font-size:25px;">R$ </span>${valorFormatadoAntes}`;
+                        pAntigoOut.style.position = 'relative';
+                        pAntigoOut.style.top = '330px';
+                        pAntigoOut.style.right = '0px';
+                        if (charsLeftOfComma === 1) {
+                            areaPreco.style.top = '335px';
+                        } else {
+                            areaPreco.style.top = '335px';
+                        }
+                        pAntigoOut.style.color = '';
+                        pAntigoOut.style.fontFamily = '';
+                        pAntigoOut.style.fontSize = '40px';
+                        pAntigoOut.style.margin = '6px 0 8px 0';
+                    }
+                } else if (appMode) {
                     if (charsLeftOfComma >= 3) {
                         pAntigoOut.innerHTML = `DE: <span style="font-size:30px;">R$ </span>${valorFormatadoAntes}`;
                         pAntigoOut.style.position = 'relative';
@@ -3904,7 +4490,13 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
 
         const textoCada2 = item.cadaText || item.cadaOutput || '';
         const len = textoCada2.length;
-        if (appMode) {
+        if (appUnif) {
+            // [Toggle admin] OFERTA APP idêntica ao btn-juntar-todos
+            if (len === 7) { cadaOut.style.fontSize = '17px'; cadaOut.style.marginTop = '-12px'; cadaOut.style.marginLeft = '30px'; cadaOut.style.left = 'auto'; }
+            else if (len === 6) { cadaOut.style.fontSize = '18px'; cadaOut.style.marginLeft = '20px'; cadaOut.style.left = 'auto'; }
+            else if (len === 5) { cadaOut.style.fontSize = '19px'; cadaOut.style.marginLeft = '20px'; cadaOut.style.left = 'auto'; }
+            else { cadaOut.style.marginTop = ''; cadaOut.style.fontSize = '20px'; cadaOut.style.marginLeft = '30px'; cadaOut.style.left = 'auto'; }
+        } else if (appMode) {
             if (len === 7) { cadaOut.style.fontSize = '18px'; cadaOut.style.marginLeft = '30px'; cadaOut.style.left = 'auto'; cadaOut.style.marginTop = '-12px'; }
             else if (len === 6) { cadaOut.style.fontSize = '24px'; cadaOut.style.marginLeft = '20px'; cadaOut.style.left = 'auto'; }
             else if (len === 5) { cadaOut.style.fontSize = '27px'; cadaOut.style.marginLeft = '20px'; cadaOut.style.left = 'auto'; }
@@ -3922,7 +4514,79 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
             rodapeDataIni = inputIni || '';
         }
 
-        if (appMode) {
+        if (appUnif) {
+            // [Toggle admin] OFERTA APP idêntica ao btn-juntar-todos
+    rodOut.style.top = '';
+    rodOut.style.left = '';
+    rodOut.style.bottom = '18px';
+
+    if (rodapeDataIni && rodapeDataFim && rodapeDataFim.includes('-')) {
+        const di = rodapeDataIni.split('-');
+        const df = rodapeDataFim.split('-');
+
+        rodOut.innerHTML = `
+            <div style="margin-bottom:85px; font-size:14px;">
+                <span>Oferta exclusiva para cliente cadastrado no app </span>
+                <span style="font-weight:bold; display:inline-flex; align-items:center; gap:4px;">
+                    MIRA AQUI
+                    <svg xmlns="http://www.w3.org/2000/svg"
+                         width="18"
+                         height="18"
+                         viewBox="0 0 24 24"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-width="2.5"
+                         stroke-linecap="round"
+                         stroke-linejoin="round"
+                         style="vertical-align:middle;">
+                        <circle cx="15" cy="21" r="1"></circle>
+                        <circle cx="4" cy="21" r="1"></circle>
+                        <path d="M23 1h-4l-2.68 13.39a2 2 0 0 1-2 1.61H4.6a2 2 0 0 1-2-1.61L1 6h17"></path>
+                    </svg>
+                </span>
+            </div>
+
+            <div style="font-size:12px; position:relative; top:-10px;">
+                Oferta válida de ${di[2]} à ${df[2]}/${df[1]}/${df[0]} ou enquanto durar o estoque
+            </div>
+        `;
+
+    } else if (!rodapeDataIni && rodapeDataFim && rodapeDataFim.includes('-')) {
+        const df = rodapeDataFim.split('-');
+
+        rodOut.innerHTML = `
+            <div style="margin-bottom:85px; font-size:14px;">
+                <span>Oferta exclusiva para cliente cadastrado no app </span>
+                <span style="font-weight:bold; display:inline-flex; align-items:center; gap:4px;">
+                    MIRA AQUI
+                    <svg xmlns="http://www.w3.org/2000/svg"
+                         width="18"
+                         height="18"
+                         viewBox="0 0 24 24"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-width="2.5"
+                         stroke-linecap="round"
+                         stroke-linejoin="round"
+                         style="vertical-align:middle;">
+                        <circle cx="15" cy="21" r="1"></circle>
+                        <circle cx="4" cy="21" r="1"></circle>
+                        <path d="M23 1h-4l-2.68 13.39a2 2 0 0 1-2 1.61H4.6a2 2 0 0 1-2-1.61L1 6h17"></path>
+                    </svg>
+                </span>
+            </div>
+
+            <div style="font-size:12px; position:relative; top:-10px;">
+                Oferta válida até ${df[2]}/${df[1]}/${df[0]} ou enquanto durar o estoque
+            </div>
+        `;
+
+    } else {
+        rodOut.innerHTML = item.rodapeText || item.rodapeOutput || '';
+    }
+
+    if (typeof novoRodapeTexto !== 'undefined') novoRodapeTexto = rodOut.textContent;
+        } else if (appMode) {
           rodOut.style.top = '';
           rodOut.style.left = '';
           rodOut.style.bottom = '-1px';
@@ -3956,12 +4620,35 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
             }
         } else {
             rodOut.style.top = '';
+            rodOut.style.bottom = '18px'; // add
+            rodOut.style.left = '10px'; // add
+            rodOut.style.right = '20px'; // add
         }
         // --- FIM DA FIDELIDADE VISUAL ---
 
         // Cria o canvas individual usando escala idêntica à do index.html para união combinada
-        const canvasItem = await html2canvas(containerRender, { scale: 3, useCORS: true, backgroundColor: null });
+        // Cartaz salvo com imagem: captura o cartaz inteiro (com o fundo); senão, só o miolo (como antes)
+        const comImgU = window.hqItemComImagem(item);
+        const canvasItem = await window.__renderPDFCanvas(comImgU ? document.getElementById('cartaz-render') : containerRender, { scale: 3, useCORS: true, backgroundColor: null }, id, 'unir');
+        canvasItem.__comImagem = comImgU;
         canvases.push(canvasItem);
+      }
+
+      // Modo pré-visualização do editor: devolve os canvases reais e NÃO gera/baixa o PDF
+      if (window.__emPreviewPDF) {
+        const cbPrev = window.__previewCB;
+        window.__previewCB = null;
+        if (typeof cbPrev === 'function') cbPrev({ formato: 'unir', canvases });
+        return;
+      }
+
+      // Alta qualidade: fundo vetorial + texto em alta resolução (A4 paisagem, 2 por folha)
+      if (window.__hqAtivo) {
+        const nomeHQ = sanitizeFileName((infoCartazes[0].descricaoText || '').replace(/\[.*?\]/g, '').trim() + '-e-' + ((infoCartazes[1] && infoCartazes[1].descricaoText) || '').replace(/\[.*?\]/g, '').trim(), 'pdf');
+        const bytesHQ = await window.hqMontarPdf(canvases, 'paisagem2');
+        window.hqBaixar(bytesHQ, nomeHQ);
+        alert('PDF combinado gerado e baixado com sucesso!');
+        return;
       }
 
       // Inicializa documento em modo Paisagem (Landscape)
@@ -3994,41 +4681,28 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
   const canvas1 = canvases[i];
   const canvas2 = canvases[i + 1];
 
+  // Layout compartilhado: cartaz com imagem preenche a metade da folha (sem margens)
+  const L = window.hqLayoutPaisagem2(canvas1, canvas2);
+
   // ===== PRIMEIRO CARTAZ =====
-  const size1 = calcSize(canvas1);
-
-  let maiorAltura = size1.h;
-
-  let size2 = null;
-
-  if (canvas2) {
-    size2 = calcSize(canvas2);
-    maiorAltura = Math.max(size1.h, size2.h);
-  }
-
-  const yOffset = margin + (maxHeight - maiorAltura) / 2;
-
   pdf.addImage(
-    canvas1.toDataURL('image/png'),
-    'PNG',
-    margin,
-    yOffset,
-    size1.w,
-    size1.h
+    window.hqJpeg(canvas1),
+    'JPEG',
+    L[0].x,
+    L[0].y,
+    L[0].w,
+    L[0].h
   );
 
   // ===== SEGUNDO CARTAZ =====
   if (canvas2) {
-
-    const cartaz2X = pdfWidth - margin - size2.w + 5;
-
     pdf.addImage(
-      canvas2.toDataURL('image/png'),
-      'PNG',
-      cartaz2X,
-      yOffset,
-      size2.w,
-      size2.h
+      window.hqJpeg(canvas2),
+      'JPEG',
+      L[1].x,
+      L[1].y,
+      L[1].w,
+      L[1].h
     );
   }
 }
@@ -4042,7 +4716,13 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
       console.error(err);
       alert('Ocorreu um erro ao tentar unir os cartazes selecionados.');
     } finally {
+      window.__hqAtivo = false;
       loadingOverlay.style.display = 'none';
+      if (window.__emPreviewPDF) {
+        if (typeof window.__previewFim === 'function') window.__previewFim();
+      } else if (window.__limparOverridesPDF) {
+        window.__limparOverridesPDF(); // descarta as edições temporárias após a geração real
+      }
     }
   });
 
@@ -4075,6 +4755,8 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
 
     try {
       const { jsPDF } = window.jspdf;
+      window.__hqAtivo = window.__emPreviewPDF ? false : await window.hqPreparar(selecionados.map(cb => cb.getAttribute('data-id')));
+      const hqPaginas = [];
       let pdf = null;
       let index = 0;
 
@@ -4233,7 +4915,10 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
         const isOfertaDoDia = (encarteAtual === 'OFERTA DO DIA');
         const stackRender = document.getElementById('price-stack-render');
 
-        if (encarteAtual === 'PREÇO AVULSO' || encarteAtual === 'PLACA AVULSA') {
+        // Só aplica a imagem de fundo se o cartaz foi salvo originalmente com imagem
+        if (!window.hqItemComImagem(item)) {
+            cartazRender.style.backgroundImage = 'none';
+        } else if (encarteAtual === 'PREÇO AVULSO' || encarteAtual === 'PLACA AVULSA') {
             cartazRender.style.backgroundImage = "url('fundo-cartaz-preço-normal.png')";
         } else if (appMode) {
             cartazRender.style.backgroundImage = "url('fundo-cartaz-app.png')";
@@ -4505,10 +5190,26 @@ if (appMode) {
             }
         } else {
             rodOut.style.top = '';
+            rodOut.style.bottom = '18px'; // add
+            rodOut.style.left = '10px'; // add
+            rodOut.style.right = '20px'; // add
         }
 
-        const canvas = await html2canvas(containerRender, { scale: 3, useCORS: true, backgroundColor: null });
-        const imgData = canvas.toDataURL('image/png');
+        // Cartaz salvo com imagem: captura o cartaz inteiro (com o fundo); senão, só o miolo (como antes)
+        const comImgJ = window.hqItemComImagem(item);
+        const canvas = await window.__renderPDFCanvas(comImgJ ? document.getElementById('cartaz-render') : containerRender, { scale: 3, useCORS: true, backgroundColor: null }, id, 'juntar');
+        canvas.__comImagem = comImgJ;
+
+        // Modo pré-visualização do editor: acumula o canvas real e não monta o PDF
+        if (window.__emPreviewPDF) {
+          (window.__previewAcc = window.__previewAcc || []).push({ canvas, id });
+          continue;
+        }
+
+        // Alta qualidade: guarda a camada de texto; o PDF é montado depois, com o fundo vetorial
+        if (window.__hqAtivo) { hqPaginas.push(canvas); continue; }
+
+        const imgData = window.hqJpeg(canvas);
 
         if (index === 1) {
           pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
@@ -4524,7 +5225,26 @@ if (appMode) {
         const marginX = ((pdfWidth - imgWidth) / 2) + 3;
         const marginY = (pdfHeight - imgHeight) / 2 - 5;
 
-        pdf.addImage(imgData, 'PNG', marginX, marginY, imgWidth, imgHeight);
+        if (comImgJ) {
+          pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight);   // com imagem: folha A4 inteira
+        } else {
+          pdf.addImage(imgData, 'JPEG', marginX, marginY, imgWidth, imgHeight);
+        }
+      }
+
+      if (window.__emPreviewPDF) {
+        const cbPrev = window.__previewCB;
+        window.__previewCB = null;
+        if (typeof cbPrev === 'function') cbPrev({ formato: 'juntar', items: (window.__previewAcc || []).slice() });
+        return;
+      }
+
+      if (window.__hqAtivo) {
+        loadingText.textContent = 'Montando o PDF vetorial...';
+        const bytesHQ = await window.hqMontarPdf(hqPaginas, 'retrato');
+        window.hqBaixar(bytesHQ, sanitizeFileName('cartazes-unificados', 'pdf'));
+        alert('Todos os cartazes selecionados foram unidos em um único PDF!');
+        return;
       }
 
       pdf.save(sanitizeFileName('cartazes-unificados', 'pdf'));
@@ -4533,7 +5253,13 @@ if (appMode) {
       console.error(err);
       alert('Ocorreu um erro ao juntar todos os cartazes.');
     } finally {
+      window.__hqAtivo = false;
       loadingOverlay.style.display = 'none';
+      if (window.__emPreviewPDF) {
+        if (typeof window.__previewFim === 'function') window.__previewFim();
+      } else if (window.__limparOverridesPDF) {
+        window.__limparOverridesPDF(); // descarta as edições temporárias após a geração real
+      }
     }
   });
 
@@ -4558,6 +5284,74 @@ if (appMode) {
     { id:'excluirSelecionados',  nome:'🗑️ Excluir Selecionados' },
     { id:'excluirIntervalo',     nome:'🗑️ Excluir por Intervalo' }
   ];
+
+  // ============================================================
+  // MODO ADM - VISIBILIDADE DE BOTÕES E INPUTS
+  // Desativado = oculto para o usuário. O ADM continua vendo (contorno tracejado).
+  // `wrap` = container que também deve sumir junto (label + campo).
+  // ============================================================
+  const ADM_CONTROLES = [
+    { grupo:'Botões — ações principais', id:'btnSalvarLote',         nome:'💾 Salvar Nova Data',          sel:'#btn-salvar-lote' },
+    { grupo:'Botões — ações principais', id:'btnUnirCartazes',       nome:'📄 2 páginas por folha',       sel:'#btn-unir-cartazes' },
+    { grupo:'Botões — ações principais', id:'btnJuntarTodos',        nome:'📄 1 página por folha',        sel:'#btn-juntar-todos' },
+    { grupo:'Botões — ações principais', id:'btnExcluirSelecionados',nome:'🗑️ Excluir Selecionados',      sel:'#btn-excluir-selecionados' },
+    { grupo:'Botões — ações principais', id:'btnDesmarcarTodos',     nome:'Desmarcar todos',              sel:'#btn-desmarcar-todos' },
+    { grupo:'Botões — ações principais', id:'btnSuporte',            nome:'💬 Fale com o suporte',        sel:'#btn-fale-com-suporte' },
+    { grupo:'Botões — linha do cartaz',  id:'btnVisualizar',         nome:'👁 Visualizar',                sel:'.btn-visualizar' },
+    { grupo:'Botões — linha do cartaz',  id:'btnEditar',             nome:'✏️ Editar',                    sel:'.btn-editar' },
+    { grupo:'Botões — linha do cartaz',  id:'btnBaixar',             nome:'⬇️ Baixar',                    sel:'.btn-baixar' },
+    { grupo:'Botões — linha do cartaz',  id:'btnExcluir',            nome:'🗑️ Excluir',                   sel:'.btn-excluir' },
+    { grupo:'Botões — paginação',        id:'btnPrimeira',           nome:'Primeira',                     sel:'#first-page' },
+    { grupo:'Botões — paginação',        id:'btnAnterior',           nome:'Anterior',                     sel:'#prev-page' },
+    { grupo:'Botões — paginação',        id:'btnProxima',            nome:'Próxima',                      sel:'#next-page' },
+    { grupo:'Botões — paginação',        id:'btnUltima',             nome:'Última',                       sel:'#last-page' },
+    { grupo:'Inputs — nova data',        id:'inpLoteDataInicial',    nome:'Nova Data Inicial',            sel:'#lote-data-inicial', wrap:'.field-data' },
+    { grupo:'Inputs — nova data',        id:'inpLoteDataFinal',      nome:'Nova Data Final',              sel:'#lote-data-final',   wrap:'.field-data' },
+    { grupo:'Inputs — filtros',          id:'inpFiltroTipo',         nome:'Buscar por Tipo',              sel:'#filtro-tipo',          wrap:'.field-data' },
+    { grupo:'Inputs — filtros',          id:'inpFiltroDescricao',    nome:'Buscar por Descrição',         sel:'#filtro-descricao',     wrap:'.field-data' },
+    { grupo:'Inputs — filtros',          id:'inpFiltroPreco',        nome:'Buscar por Preço',             sel:'#filtro-preco',         wrap:'.field-data' },
+    { grupo:'Inputs — filtros',          id:'inpFiltroVigencia',     nome:'Buscar por Vigência',          sel:'#filtro-vigencia-final',wrap:'.field-data' },
+    { grupo:'Inputs — filtros',          id:'inpFiltroLoja',         nome:'Buscar por Loja',              sel:'#filtro-loja',          wrap:'.field-data' },
+    { grupo:'Inputs — tabela',           id:'inpSelecionarTodos',    nome:'☑ Selecionar todos (cabeçalho)', sel:'#select-all-cartazes' },
+    { grupo:'Inputs — tabela',           id:'inpSelecionarLinha',    nome:'☑ Seleção do cartaz (linha)',  sel:'.cartaz-select-item' },
+    { grupo:'Inputs — tabela',           id:'inpCopias',             nome:'Quantidade de cópias (linha)', sel:'.input-quantidade-copias' },
+    { grupo:'Cabeçalhos da tabela',      id:'colSelecao', nome:'☑ Coluna de seleção', sel:'th.col-checkbox, td.col-checkbox' },
+    { grupo:'Cabeçalhos da tabela',      id:'colDescricao', nome:'Coluna Descrição', sel:'th[data-sort="descricao"], td.col-descricao' },
+    { grupo:'Cabeçalhos da tabela',      id:'colTipo', nome:'Coluna Tipo', sel:'th[data-sort="tipo"], td.col-tipo' },
+    { grupo:'Cabeçalhos da tabela',      id:'colVigencia', nome:'Coluna Data de Vigência', sel:'th[data-sort="vigencia"], td.col-vigencia' },
+    { grupo:'Cabeçalhos da tabela',      id:'colPreco', nome:'Coluna Preço', sel:'th[data-sort="preco"], td.col-preco' },
+    { grupo:'Cabeçalhos da tabela',      id:'colLoja', nome:'Coluna Loja', sel:'th[data-sort="loja"], td.col-loja' },
+    { grupo:'Cabeçalhos da tabela',      id:'colSalvo', nome:'Coluna Salvo em', sel:'th[data-sort="salvo"], td.col-salvo' },
+    { grupo:'Cabeçalhos da tabela',      id:'colAcoes', nome:'Coluna AÇÕES / CÓPIAS', sel:'th.col-acoes, td.col-acoes' }
+  ];
+  const admVisibilidadeRef = ref(db, 'configuracoes/visibilidadeDatas');
+  window.__admVisibilidade = {};
+
+  function admControleVisivel(id) { return window.__admVisibilidade?.[id] !== false; } // ausência = visível
+
+  function admRegrasControle(c) {
+    const r = [c.sel];
+    if (c.wrap) {
+      r.push(`${c.wrap}:has(${c.sel})`);
+      if (c.sel.startsWith('#')) r.push(`label[for="${c.sel.slice(1)}"]`);
+    }
+    return r;
+  }
+
+  function admAplicarVisibilidade() {
+    let st = document.getElementById('adm-visibilidade-style');
+    if (!st) { st = document.createElement('style'); st.id = 'adm-visibilidade-style'; document.head.appendChild(st); }
+    const css = window.__admAtivo
+      ? 'outline:2px dashed #c0392b !important; outline-offset:2px; opacity:.55;'
+      : 'display:none !important;';
+    // Uma regra por seletor: se um navegador antigo não entender :has(), as demais continuam valendo.
+    st.textContent = ADM_CONTROLES
+      .filter(c => !admControleVisivel(c.id))
+      .flatMap(admRegrasControle)
+      .map(sel => `${sel} { ${css} }`)
+      .join('\n');
+  }
+
 
   const admConfigRef = ref(db, 'configuracoes/permissoesDatas');
   window.__admAtivo = sessionStorage.getItem('modoAdmDatas') === '1';
@@ -4617,16 +5411,24 @@ if (appMode) {
     if (b) {
       b.classList.toggle('ativo', window.__admAtivo);
       b.textContent = window.__admAtivo ? '🔓 ADM Ativo' : '🔒 Modo ADM';
+    const lk = document.getElementById('btn-painel-admin'); if (lk) lk.style.display = window.__admAtivo ? 'inline-flex' : 'none';
     }
 
     const painelIntervalo = document.getElementById('painel-exclusao-intervalo');
     if (painelIntervalo) {
       painelIntervalo.classList.toggle('adm-visivel', window.__admAtivo);
     }
+
+    // Editor de pré-visualização e comparador com o PDF salvo: visíveis somente no MODO ADM
+    const btnEditorPdf = document.getElementById('btn-preview-editar-cartazes');
+    if (btnEditorPdf) btnEditorPdf.style.display = window.__admAtivo ? 'inline-flex' : 'none';
+    const btnCompararPdf = document.getElementById('btn-comparar-cartazes');
+    if (btnCompararPdf) btnCompararPdf.style.display = window.__admAtivo ? 'inline-flex' : 'none';
   }
 
   function admAplicarInterface() {
     admAtualizarBotao();
+    admAplicarVisibilidade();
     document.querySelectorAll('#tabela-body-cartazes tr').forEach(tr => {
       const seletor = tr.querySelector('.cartaz-select-item');
       if (!seletor) return;
@@ -4678,15 +5480,16 @@ if (appMode) {
   const ADM_PIN = '2026';
 
   document.getElementById('btn-modo-adm').addEventListener('click', () => {
-    if (!window.__admAtivo) {
-      const pin = prompt('Digite o PIN do administrador:');
-      if (pin === null) return;
-      if (pin !== ADM_PIN) { alert('PIN de administrador incorreto.'); return; }
-      window.__admAtivo = true;
-      sessionStorage.setItem('modoAdmDatas','1');
-      admAtualizarBotao(); admAplicarInterface();
+    if (window.__admAtivo) {
+      if (confirm('Sair do modo ADM?')) { window.__admAtivo = false; sessionStorage.removeItem('modoAdmDatas'); admAplicarInterface(); }
+      return;
     }
-    admAbrirPainel();
+    const pin = prompt('Digite o PIN do administrador:');
+    if (pin === null) return;
+    if (pin !== ADM_PIN) { alert('PIN de administrador incorreto.'); return; }
+    window.__admAtivo = true;
+    sessionStorage.setItem('modoAdmDatas','1');
+    admAtualizarBotao(); admAplicarInterface();
   });
   document.getElementById('adm-fechar').addEventListener('click', admFecharPainel);
   document.getElementById('adm-modal').addEventListener('click', e => { if (e.target.id === 'adm-modal') admFecharPainel(); });
@@ -4735,6 +5538,18 @@ if (appMode) {
     }));
     window.__admPermissoes = padrao;
     admAplicarInterface();
+  });
+
+  // Recebe a visibilidade em tempo real.
+  onValue(admVisibilidadeRef, snap => {
+    window.__admVisibilidade = snap.exists() ? (snap.val() || {}) : {};
+    admAplicarVisibilidade();
+  });
+
+  // Opção do admin: padronizar a renderização da OFERTA APP (unir = juntar)
+  window.__ofertaAppUnificada = false;
+  onValue(ref(db, 'configuracoes/opcoesDatas'), snap => {
+    window.__ofertaAppUnificada = snap.exists() && snap.val()?.ofertaAppUnificada === true;
   });
 
   // Reaplica os estados quando a tabela é recriada/paginada/filtrada.
@@ -5162,6 +5977,1132 @@ if (appMode) {
   admAtualizarBotao();
 
 
+
+  // Calibração usada pelo exportador de ouvintes para mapear linhas de stack -> código-fonte
+  window.__pveCalibStack = new Error().stack; /*PVE-CALIB*/
+
+</script>
+
+<script>
+// =========================================================
+// EDITOR DE PRÉ-VISUALIZAÇÃO / EDIÇÃO TEMPORÁRIA DOS CARTAZES (MODO ADM)
+// - Reutiliza os geradores reais (UNIR CARTAZES / JUNTAR TODOS) em "modo prévia".
+// - As edições ficam somente em memória (window.__pdfOverrides) e são aplicadas
+//   ao DOM de renderização só durante a captura (html2canvas), sendo desfeitas
+//   logo depois. Nada é gravado no Firebase nem nos registros originais.
+// =========================================================
+(() => {
+  'use strict';
+
+  const ELEMENTOS = [
+    { k: 'desc',     id: 'desc-render',       nome: 'Descrição do produto' },
+    { k: 'antigo',   id: 'antigo-render',     nome: 'Preço antigo ("DE … POR:")' },
+    { k: 'rs',       id: 'rs-render',         nome: 'Símbolo R$ / texto "POR:"' },
+    { k: 'reais',    id: 'reais-render',      nome: 'Valor em reais' },
+    { k: 'centavos', id: 'centavos-render',   nome: 'Centavos' },
+    { k: 'cada',     id: 'cada-render',       nome: 'Texto "CADA"' },
+    { k: 'rodape',   id: 'rodape-render',     nome: 'Rodapé' },
+    { k: 'area',     id: 'area-preco-render', nome: 'Bloco de preço (conjunto)' }
+  ];
+
+  // [chave, rótulo, propriedade CSS]
+  const PROPS = [
+    ['top', 'Posição vertical (top)', 'top'],
+    ['left', 'Posição horizontal (left)', 'left'],
+    ['width', 'Largura', 'width'],
+    ['height', 'Altura', 'height'],
+    ['fontSize', 'Tamanho da fonte', 'font-size'],
+    ['fontWeight', 'Peso da fonte', 'font-weight'],
+    ['color', 'Cor', 'color'],
+    ['fontFamily', 'Família da fonte', 'font-family'],
+    ['textAlign', 'Alinhamento', 'text-align'],
+    ['position', 'Tipo de posicionamento', 'position'],
+    ['marginTop', 'Margem superior', 'margin-top'],
+    ['marginBottom', 'Margem inferior', 'margin-bottom'],
+    ['marginLeft', 'Margem esquerda', 'margin-left'],
+    ['marginRight', 'Margem direita', 'margin-right'],
+    ['letterSpacing', 'Espaçamento entre letras', 'letter-spacing'],
+    ['lineHeight', 'Altura da linha', 'line-height'],
+    ['transform', 'Transformação', 'transform']
+  ];
+  const OPCOES = {
+    fontWeight: ['100', '200', '300', '400', '500', '600', '700', '800', '900', 'normal', 'bold'],
+    textAlign: ['left', 'center', 'right', 'justify', 'start', 'end'],
+    position: ['static', 'relative', 'absolute', 'fixed', 'sticky']
+  };
+  const FAMILIAS = ['SugoDisplay', '"Baloo 2"', 'Anton', 'Oswald', '"Yatra One"', 'Righteous', '"Concert One"', '"Londrina Sketch"', '"Winky Sans"', 'Roboto', 'Arial', 'sans-serif'];
+
+  // Estado temporário (somente memória)
+  window.__pdfOverrides = {};      // { idCartaz: { chaveElemento: { props:{}, text?, extra? } } }
+  window.__baselinePDF = {};       // { 'formato|idCartaz': { base, rects, cardW, cardH } }
+  window.__pdfOverridesEmUso = false;
+  window.__emPreviewPDF = false;
+
+  window.__limparOverridesPDF = function () {
+    window.__pdfOverrides = {};
+    window.__pdfOverridesEmUso = false;
+  };
+
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function lerBaseline(el) {
+    const cs = getComputedStyle(el);
+    const o = {};
+    PROPS.forEach(([k, , css]) => {
+      let v = cs.getPropertyValue(css);
+      if (k === 'transform' && el.style.transform) v = el.style.transform; // valor realmente aplicado pelo gerador
+      o[k] = v;
+    });
+    o.text = el.textContent;
+    o.display = cs.display;
+    return o;
+  }
+
+  function aplicarExtra(el, extra) {
+    String(extra || '').split(';').forEach(par => {
+      const i = par.indexOf(':');
+      if (i < 1) return;
+      const nome = par.slice(0, i).trim();
+      const valor = par.slice(i + 1).trim();
+      if (nome && valor) { try { el.style.setProperty(nome, valor, 'important'); } catch (_) {} }
+    });
+  }
+
+  // Lê os valores efetivos (baseline), aplica as edições do cartaz e devolve a função que desfaz tudo.
+  function aplicarOverrides(id, formato, card) {
+    const ov = (window.__pdfOverrides || {})[id] || {};
+    const salvos = [];
+    const base = {};
+    const els = {};
+
+    ELEMENTOS.forEach(e => {
+      const el = document.getElementById(e.id);
+      if (!el) return;
+      els[e.k] = el;
+      // O bloco "area" é o PAI de R$/reais/centavos/CADA: restaurar o innerHTML dele recria esses elementos
+      // e os ponteiros do gerador passam a apontar para nós destacados (valor do 1º cartaz ficava preso).
+      salvos.push([el, el.style.cssText, e.k === 'area' ? null : el.innerHTML]);
+      base[e.k] = lerBaseline(el);
+    });
+
+    // Caixas dos elementos ANTES das edições (= posição no cartaz original, usada pelo comparador)
+    const cr0 = card.getBoundingClientRect();
+    const rectsBase = {};
+    ELEMENTOS.forEach(e => {
+      const el = els[e.k]; if (!el) return;
+      const r0 = el.getBoundingClientRect();
+      rectsBase[e.k] = { x: r0.left - cr0.left, y: r0.top - cr0.top, w: r0.width, h: r0.height };
+    });
+
+    ELEMENTOS.forEach(e => {
+      const el = els[e.k]; const o = ov[e.k];
+      if (!el || !o) return;
+      if (o.props) {
+        Object.entries(o.props).forEach(([k, v]) => {
+          const p = PROPS.find(x => x[0] === k);
+          if (p && String(v).trim() !== '') { try { el.style.setProperty(p[2], String(v).trim(), 'important'); } catch (_) {} }
+        });
+      }
+      if (o.extra) aplicarExtra(el, o.extra);
+      if (typeof o.text === 'string') el.textContent = o.text;
+    });
+
+    const cr = card.getBoundingClientRect();
+    const rects = {};
+    ELEMENTOS.forEach(e => {
+      const el = els[e.k]; if (!el) return;
+      const r = el.getBoundingClientRect();
+      rects[e.k] = { x: r.left - cr.left, y: r.top - cr.top, w: r.width, h: r.height };
+    });
+    window.__baselinePDF[formato + '|' + id] = { base, rects, rectsBase, cardW: cr.width, cardH: cr.height };
+
+    return () => salvos.forEach(([el, css, html]) => { el.style.cssText = css; if (html !== null) el.innerHTML = html; });
+  }
+
+  // Ponto único de captura usado pelos dois geradores reais de PDF.
+  window.__renderPDFCanvas = async function (el, opts, id, formato) {
+    if (window.__pveTracing) window.__pveTraceCount = (window.__pveTraceCount || 0) + 1; // índice do cartaz no rastreio
+    const usar = window.__emPreviewPDF || window.__pdfOverridesEmUso;
+    const restaurar = usar ? aplicarOverrides(id, formato, el) : null;
+    try {
+      const o = Object.assign({}, opts);
+      if (window.__emPreviewPDF && window.__previewScale) o.scale = window.__previewScale;
+      // PDF real (não prévia): fundo vetorial + texto em alta resolução quando o cartaz tem imagem de fundo
+      if (window.__hqAtivo && !window.__emPreviewPDF && window.hqCapturarCartaz) {
+        const hq = await window.hqCapturarCartaz(el, (escala) => html2canvas(el, Object.assign({}, o, { scale: escala })));
+        if (hq) return hq;
+      }
+      return await html2canvas(el, o);
+    } finally {
+      if (restaurar) restaurar();
+    }
+  };
+
+  // ---------------------------------------------------------
+  // Interface do editor
+  // ---------------------------------------------------------
+  const S = { ids: [], formato: 'juntar', sel: [], rodando: false, pendente: false, last: null, hit: [], timer: null, aberto: false, comparar: false, orig: {}, clk: [], place: [] };
+  const MAPA_BTN = { unir: 'btn-unir-cartazes', juntar: 'btn-juntar-todos', salvar: 'btn-salvar-lote' };
+  window.__pveEstado = S; // usado pelo exportador de ouvintes
+
+  function tituloCartaz(id) {
+    const item = (window.listaCartazesMemoria || {})[id] || {};
+    return String(item.descricaoText || id).replace(/^\[[^\]]*\]\s*/, '').trim() || id;
+  }
+
+  function montarModal() {
+    if (document.getElementById('pve-modal')) return;
+    const m = document.createElement('div');
+    m.id = 'pve-modal'; m.className = 'pve-modal'; m.setAttribute('aria-hidden', 'true');
+    m.innerHTML = `
+      <div class="pve-box" role="dialog" aria-modal="true" aria-labelledby="pve-titulo">
+        <div class="pve-header">
+          <h3 id="pve-titulo">✏️ Pré-visualização e edição dos cartazes</h3>
+          <div class="pve-formato">
+            <label><input type="radio" name="pve-fmt" value="unir"> 2 páginas por folha (UNIR CARTAZES)</label>
+            <label><input type="radio" name="pve-fmt" value="juntar"> 1 página por folha (JUNTAR TODOS)</label>
+            <label class="pve-so-cmp"><input type="radio" name="pve-fmt" value="salvar"> Salvar Nova Data (SALVAR LOTE)</label>
+            <label class="pve-opt-dif" style="background:rgba(255,255,255,.9);padding:7px 11px;border-radius:7px;"><input type="checkbox" id="pve-dif-chk"> Mostrar diferença</label>
+          </div>
+          <button type="button" id="pve-x" title="Fechar">×</button>
+        </div>
+        <div class="pve-aviso" id="pve-aviso">As alterações são <b>temporárias</b>: valem somente para o PDF gerado agora e nada é salvo no Firebase nem nos cartazes originais. Clique no cartaz da prévia para selecionar o elemento.</div>
+        <div class="pve-cols" id="pve-cols"></div>
+        <div class="pve-footer">
+          <span id="pve-status"></span>
+          <select id="pve-exp-sel" title="Qual ouvinte de evento exportar">
+            <option value="auto">Ouvinte do formato selecionado</option>
+            <option value="btn-unir-cartazes">btn-unir-cartazes (2 por folha)</option>
+            <option value="btn-juntar-todos">btn-juntar-todos (1 por folha)</option>
+            <option value="btn-salvar-lote">btn-salvar-lote (Salvar Nova Data)</option>
+          </select>
+          <button type="button" id="pve-exportar" title="Exporta o ouvinte de evento completo, já com as edições feitas na pré-visualização">⬇ Exportar ouvinte com edições</button>
+          <button type="button" id="pve-cancelar">Cancelar</button>
+          <button type="button" id="pve-aplicar">Aplicar e gerar PDF</button>
+        </div>
+      </div>`;
+    document.body.appendChild(m);
+
+    m.addEventListener('click', e => { if (e.target === m) fechar(true); });
+    document.getElementById('pve-x').addEventListener('click', () => fechar(true));
+    document.getElementById('pve-cancelar').addEventListener('click', () => fechar(true));
+    document.getElementById('pve-aplicar').addEventListener('click', aplicar);
+    m.querySelectorAll('input[name="pve-fmt"]').forEach(r => r.addEventListener('change', () => {
+      if (!r.checked) return;
+      S.formato = r.value;
+      S.ids.forEach((_, i) => montarForm(i));
+      atualizarAplicar();
+      agendar(0);
+    }));
+    document.getElementById('pve-dif-chk').addEventListener('change', (e) => {
+      m.classList.toggle('com-dif', e.target.checked);
+      desenhar();
+    });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.aberto) fechar(true); });
+
+    const cols = document.getElementById('pve-cols');
+    cols.addEventListener('input', aoDigitar);
+    cols.addEventListener('keydown', aoTeclar);
+    cols.addEventListener('change', e => {
+      if (e.target.classList.contains('pve-el')) {
+        const i = +e.target.closest('.pve-col').dataset.i;
+        S.sel[i] = e.target.value; montarForm(i); desenhar();
+      }
+    });
+    cols.addEventListener('click', e => {
+      const bt = e.target.closest('button'); let cv = e.target.closest('canvas');
+      if (cv && cv.closest('.pve-orig, .pve-dif')) cv = null;
+      const col = e.target.closest('.pve-col'); if (!col) return;
+      const i = +col.dataset.i;
+      if (bt && bt.classList.contains('pve-rest-el')) {
+        const id = S.ids[i]; const o = window.__pdfOverrides[id];
+        if (o) { delete o[S.sel[i]]; if (!Object.keys(o).length) delete window.__pdfOverrides[id]; }
+        montarForm(i); atualizarSelects(i); agendar(0);
+      } else if (bt && bt.classList.contains('pve-rest-all')) {
+        delete window.__pdfOverrides[S.ids[i]];
+        montarForm(i); atualizarSelects(i); agendar(0);
+      } else if (cv) {
+        const r = cv.getBoundingClientRect();
+        const x = (e.clientX - r.left) * (cv.width / r.width);
+        const y = (e.clientY - r.top) * (cv.height / r.height);
+        const achados = (S.hit[i] || []).filter(h => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h)
+          .sort((a, b) => a.w * a.h - b.w * b.h);
+        // Comparador: guarda o ponto clicado (em px do cartaz) para repeti-lo no original
+        const pl = S.place[i];
+        if (S.comparar) S.clk[i] = pl ? { x: (x - pl.ox) / pl.f, y: (y - pl.oy) / pl.f } : null;
+        if (achados.length) {
+          S.sel[i] = achados[0].k;
+          col.querySelector('.pve-el').value = achados[0].k;
+          montarForm(i); desenhar();
+        } else if (S.comparar) {
+          desenhar();
+        }
+      }
+    });
+  }
+
+  function montarColunas() {
+    const cols = document.getElementById('pve-cols');
+    cols.className = 'pve-cols ' + (S.ids.length === 2 ? 'duas' : 'uma');
+    cols.innerHTML = S.ids.map((id, i) => `
+      <div class="pve-col" data-i="${i}">
+        <h4 title="${esc(tituloCartaz(id))}">CARTAZ ${i + 1} — ${esc(tituloCartaz(id))}</h4>
+        <div class="pve-editor">
+          <div class="pve-sel-row"><span>Selecionar elemento</span><select class="pve-el"></select></div>
+          <div class="pve-form"></div>
+          <div class="pve-btns">
+            <button type="button" class="pve-rest-el">RESTAURAR ELEMENTO</button>
+            <button type="button" class="pve-rest-all">Restaurar todo o cartaz ${i + 1}</button>
+          </div>
+        </div>
+        ${S.comparar ? `
+        <div class="pve-prev pve-orig"><h5>Original salvo (PDF)</h5><canvas width="10" height="10"></canvas><small class="pve-orig-leg">Carregando PDF salvo…</small><div class="pve-orig-attrs"></div></div>
+        <div class="pve-prev pve-gerado"><h5>Gerado agora (com edições)</h5><canvas width="10" height="10"></canvas><small class="pve-prev-leg">Gerando prévia…</small></div>
+        <div class="pve-prev pve-dif"><h5>Diferença</h5><canvas width="10" height="10"></canvas><small class="pve-dif-leg"></small></div>
+        ` : `<div class="pve-prev"><canvas width="10" height="10"></canvas><small class="pve-prev-leg">Gerando prévia…</small></div>`}
+      </div>`).join('');
+    S.ids.forEach((_, i) => { atualizarSelects(i); montarForm(i); });
+  }
+
+  function atualizarSelects(i) {
+    const sel = document.querySelector(`.pve-col[data-i="${i}"] .pve-el`); if (!sel) return;
+    const ov = window.__pdfOverrides[S.ids[i]] || {};
+    sel.innerHTML = ELEMENTOS.map(e => `<option value="${e.k}">${ov[e.k] ? '✎ ' : ''}${esc(e.nome)}</option>`).join('');
+    sel.value = S.sel[i];
+  }
+
+  function rgbParaHex(v) {
+    const m = /rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i.exec(v || '');
+    if (m) return '#' + [m[1], m[2], m[3]].map(n => (+n).toString(16).padStart(2, '0')).join('');
+    return /^#[0-9a-f]{6}$/i.test(v || '') ? v : '#000000';
+  }
+
+  function campo(p, val) {
+    if (OPCOES[p]) {
+      const lista = OPCOES[p].includes(val) ? OPCOES[p] : [val, ...OPCOES[p]];
+      return `<select data-prop="${p}">${lista.map(o => `<option value="${esc(o)}"${o === val ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+    }
+    if (p === 'color') {
+      return `<span class="pve-cor-linha"><input type="text" data-prop="color" class="pve-cor-txt" value="${esc(val)}"><input type="color" class="pve-cor" value="${rgbParaHex(val)}"></span>`;
+    }
+    if (p === 'fontFamily') {
+      return `<input type="text" data-prop="fontFamily" list="pve-familias" value="${esc(val)}">`;
+    }
+    return `<input type="text" data-prop="${p}" value="${esc(val)}" title="Use ↑/↓ para ajustar (Shift = 10)">`;
+  }
+
+  function montarForm(i) {
+    const col = document.querySelector(`.pve-col[data-i="${i}"]`); if (!col) return;
+    const form = col.querySelector('.pve-form');
+    const id = S.ids[i]; const k = S.sel[i];
+    const info = window.__baselinePDF[S.formato + '|' + id];
+    if (!info || !info.base[k]) { form.innerHTML = '<div class="pve-load">Carregando propriedades reais do cartaz…</div>'; return; }
+    const base = info.base[k];
+    const ov = ((window.__pdfOverrides[id] || {})[k]) || {};
+    const props = ov.props || {};
+    const podeTexto = k !== 'area';
+    let h = '<datalist id="pve-familias">' + FAMILIAS.map(f => `<option value="${esc(f)}">`).join('') + '</datalist><div class="pve-grid">';
+    PROPS.forEach(([p, rot]) => {
+      const val = (p in props) ? props[p] : base[p];
+      h += `<label class="pve-f${(p in props) ? ' pve-alt' : ''}"><span>${esc(rot)}</span>${campo(p, val)}</label>`;
+    });
+    h += '</div>';
+    if (podeTexto) {
+      h += `<label class="pve-txt"><span>Conteúdo textual</span><textarea data-campo="text">${esc(typeof ov.text === 'string' ? ov.text : base.text)}</textarea></label>`;
+    }
+    h += `<label class="pve-txt"><span>Outras propriedades CSS (ex.: opacity: .8; display: none)</span><textarea data-campo="extra">${esc(ov.extra || '')}</textarea></label>`;
+    if (base.display === 'none') h += '<div class="pve-nota">Este elemento está oculto neste cartaz (display: none). Use "display: block" em Outras propriedades CSS para exibi-lo.</div>';
+    form.innerHTML = h;
+  }
+
+  function entrada(i, k) {
+    const id = S.ids[i];
+    const porId = (window.__pdfOverrides[id] = window.__pdfOverrides[id] || {});
+    return (porId[k] = porId[k] || {});
+  }
+  function limparVazios(i, k) {
+    const id = S.ids[i]; const porId = window.__pdfOverrides[id]; if (!porId) return;
+    const o = porId[k];
+    if (o) {
+      if (o.props && !Object.keys(o.props).length) delete o.props;
+      if (!o.props && typeof o.text !== 'string' && !o.extra) delete porId[k];
+    }
+    if (!Object.keys(porId).length) delete window.__pdfOverrides[id];
+  }
+
+  function aoDigitar(e) {
+    const t = e.target; const col = t.closest('.pve-col'); if (!col) return;
+    const i = +col.dataset.i; const id = S.ids[i]; const k = S.sel[i];
+    const info = window.__baselinePDF[S.formato + '|' + id]; const base = info && info.base[k];
+    if (!base) return;
+
+    if (t.dataset.prop) {
+      const p = t.dataset.prop; const val = t.value;
+      const o = entrada(i, k); o.props = o.props || {};
+      if (val.trim() === '' || val === base[p]) delete o.props[p]; else o.props[p] = val;
+      const lab = t.closest('.pve-f'); if (lab) lab.classList.toggle('pve-alt', p in o.props);
+      if (p === 'color') { const pk = lab.querySelector('.pve-cor'); if (pk) pk.value = rgbParaHex(val); }
+      limparVazios(i, k);
+    } else if (t.classList.contains('pve-cor')) {
+      const txt = t.parentElement.querySelector('.pve-cor-txt'); txt.value = t.value;
+      txt.dispatchEvent(new Event('input', { bubbles: true })); return;
+    } else if (t.dataset.campo === 'text') {
+      const o = entrada(i, k);
+      if (t.value === base.text) delete o.text; else o.text = t.value;
+      limparVazios(i, k);
+    } else if (t.dataset.campo === 'extra') {
+      const o = entrada(i, k);
+      if (t.value.trim()) o.extra = t.value; else delete o.extra;
+      limparVazios(i, k);
+    } else { return; }
+    atualizarSelects(i);
+    agendar(250);
+  }
+
+  function aoTeclar(e) {
+    const t = e.target;
+    if (!t.dataset || !t.dataset.prop || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    const m = /^(-?\d*\.?\d+)(.*)$/.exec(t.value.trim()); if (!m) return;
+    e.preventDefault();
+    const passo = (e.shiftKey ? 10 : (e.altKey ? 0.1 : 1)) * (e.key === 'ArrowUp' ? 1 : -1);
+    const novo = Math.round((parseFloat(m[1]) + passo) * 100) / 100;
+    t.value = novo + m[2];
+    t.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  // --- Render (usa os geradores reais em modo prévia) ---
+  function agendar(ms) { clearTimeout(S.timer); S.timer = setTimeout(rodar, ms); }
+
+  async function rodar() {
+    if (!S.aberto) return;
+    if (S.rodando) { S.pendente = true; return; }
+    S.rodando = true; S.pendente = false;
+    const status = document.getElementById('pve-status');
+    if (status) status.textContent = 'Atualizando prévia…';
+    const btn = document.getElementById(MAPA_BTN[S.formato] || 'btn-juntar-todos');
+    let res = null;
+    const fim = new Promise(r => { window.__previewFim = r; });
+    window.__previewSelecionados = S.ids.slice();
+    window.__previewAcc = [];
+    window.__previewScale = 1.5;
+    window.__previewCB = (r) => { res = r; };
+    window.__emPreviewPDF = true;
+    try {
+      btn.click();
+      await Promise.race([fim, new Promise(r => setTimeout(r, 90000))]);
+    } finally {
+      window.__emPreviewPDF = false;
+      window.__previewSelecionados = null; window.__previewCB = null;
+      window.__previewFim = null; window.__previewScale = null; window.__previewAcc = [];
+      S.rodando = false;
+    }
+    if (res) S.last = res;
+    S.ids.forEach((_, i) => {
+      const f = document.querySelector(`.pve-col[data-i="${i}"] .pve-form`);
+      if (f && f.querySelector('.pve-load')) montarForm(i);
+    });
+    desenhar();
+    if (status) status.textContent = res ? (res.formato === 'salvar' ? 'Prévia atualizada (datas do painel “Nova Data” ou, se vazio, as do próprio cartaz).' : 'Prévia atualizada.') : 'Não foi possível gerar a prévia.';
+    if (S.pendente) rodar();
+  }
+
+  // Layout idêntico ao usado na geração real de cada formato.
+  function desenhar() {
+    const res = S.last; if (!res || !S.aberto) return;
+    const fmt = res.formato;
+    S.hit = [];
+    S.place = [];
+    let itens = [];
+
+    if (fmt === 'unir') {
+      // Geometria idêntica ao ouvinte real de UNIR CARTAZES do Miramar
+      const W = 297, H = 210;
+      const c1 = res.canvases[0], c2 = res.canvases[1];
+      const L = window.hqLayoutPaisagem2(c1, c2);
+      itens = [{ canvas: c1, x: L[0].x, y: L[0].y, w: L[0].w, h: L[0].h, cropX: 0, cropW: W / 2, pageH: H, k: 4 }];
+      if (c2) itens.push({ canvas: c2, x: L[1].x, y: L[1].y, w: L[1].w, h: L[1].h, cropX: W / 2, cropW: W / 2, pageH: H, k: 4 });
+    } else {
+      const W = 210, H = 297;
+      itens = res.items.map(it => {
+        if (it.canvas.__comImagem) return { canvas: it.canvas, x: 0, y: 0, w: W, h: H, cropX: 0, cropW: W, pageH: H, k: 2.9 };
+        const ratio = Math.min(W / it.canvas.width, H / it.canvas.height);
+        const w = it.canvas.width * ratio, h = it.canvas.height * ratio;
+        return { canvas: it.canvas, x: (W - w) / 2 + 3, y: (H - h) / 2 - 5, w, h, cropX: 0, cropW: W, pageH: H, k: 2.9 };
+      });
+    }
+
+    S.ids.forEach((id, i) => {
+      const it = itens[i];
+      const col = document.querySelector(`.pve-col[data-i="${i}"]`); if (!col || !it) return;
+      const cv = col.querySelector('.pve-prev:not(.pve-orig):not(.pve-dif) canvas'); const k = it.k;
+      cv.width = Math.round(it.cropW * k); cv.height = Math.round(it.pageH * k);
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.drawImage(it.canvas, (it.x - it.cropX) * k, it.y * k, it.w * k, it.h * k);
+      ctx.strokeStyle = '#b8bec7'; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, cv.width - 1, cv.height - 1);
+
+      const info = window.__baselinePDF[fmt + '|' + id];
+      S.hit[i] = [];
+      if (info) {
+        const f = (it.w * k) / info.cardW;
+        S.place[i] = { ox: (it.x - it.cropX) * k, oy: it.y * k, f };
+        ELEMENTOS.forEach(e => {
+          const r = info.rects[e.k]; if (!r || r.w < 1 || r.h < 1) return;
+          S.hit[i].push({ k: e.k, x: (it.x - it.cropX) * k + r.x * f, y: it.y * k + r.y * f, w: r.w * f, h: r.h * f });
+        });
+        const alvo = S.hit[i].find(h => h.k === S.sel[i]);
+        if (alvo) {
+          ctx.fillStyle = 'rgba(255,138,28,.18)'; ctx.fillRect(alvo.x, alvo.y, alvo.w, alvo.h);
+          ctx.strokeStyle = '#ff8a1c'; ctx.lineWidth = 3; ctx.setLineDash([8, 5]); ctx.strokeRect(alvo.x, alvo.y, alvo.w, alvo.h); ctx.setLineDash([]);
+        }
+        if (S.comparar && S.clk[i]) marcador(ctx, S.place[i].ox + S.clk[i].x * f, S.place[i].oy + S.clk[i].y * f);
+      }
+      const leg = col.querySelector('.pve-prev-leg');
+      if (leg) leg.textContent = fmt === 'unir'
+        ? `Folha A4 paisagem — ${i === 0 ? 'metade esquerda' : 'metade direita'} (renderização real de UNIR CARTAZES)`
+        : (fmt === 'salvar' ? 'Folha A4 retrato (renderização real de SALVAR NOVA DATA — é o PDF que seria gravado)' : 'Folha A4 retrato (renderização real de JUNTAR TODOS)');
+    });
+    if (S.comparar) desenharComparacao(res);
+  }
+
+  // ---------------------------------------------------------
+  // COMPARAÇÃO com o PDF original salvo (pdf.js só é carregado quando o botão é usado)
+  // ---------------------------------------------------------
+  let pdfjsPromise = null;
+  function carregarPdfJs() {
+    if (window.pdfjsLib && window.pdfjsLib.__pveOk) return Promise.resolve(window.pdfjsLib);
+    if (pdfjsPromise) return pdfjsPromise;
+    const base = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+    pdfjsPromise = new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = base + 'pdf.min.js';
+      s.onload = async () => {
+        const lib = window.pdfjsLib;
+        if (!lib) { rej(new Error('pdf.js indisponível')); return; }
+        try {
+          const t = await (await fetch(base + 'pdf.worker.min.js')).text();
+          lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([t], { type: 'text/javascript' }));
+        } catch (_) { lib.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.js'; }
+        lib.__pveOk = true; res(lib);
+      };
+      s.onerror = () => rej(new Error('Falha ao carregar pdf.js'));
+      document.head.appendChild(s);
+    });
+    pdfjsPromise.catch(() => { pdfjsPromise = null; });
+    return pdfjsPromise;
+  }
+
+  // Renderiza a 1ª página do PDF salvo (campo base64 do cartaz) em um canvas. Retorna {canvas, paginas} | {erro}
+  async function renderizarOriginal(id) {
+    const item = (window.listaCartazesMemoria || {})[id];
+    const b64 = item && item.base64;
+    if (!b64 || typeof b64 !== 'string' || b64.indexOf(',') < 0) return { erro: 'Este cartaz não tem PDF salvo.' };
+    const chave = b64.length;
+    const c = S.orig[id];
+    if (c && c.chave === chave && c.res) return c.res;
+    try {
+      const lib = await carregarPdfJs();
+      const bin = atob(b64.split(',')[1]);
+      const u8 = new Uint8Array(bin.length);
+      for (let n = 0; n < bin.length; n++) u8[n] = bin.charCodeAt(n);
+      const doc = await lib.getDocument({ data: u8 }).promise;
+      const page = await doc.getPage(1);
+      const v1 = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: 1240 / v1.width });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      const res = { canvas, paginas: doc.numPages, wMm: v1.width * 25.4 / 72, hMm: v1.height * 25.4 / 72 };
+      S.orig[id] = { chave, res };
+      return res;
+    } catch (err) {
+      console.error('Falha ao ler o PDF salvo:', err);
+      return { erro: 'Não foi possível ler o PDF salvo (' + (err && err.message ? err.message : 'erro') + ').' };
+    }
+  }
+
+  async function carregarOriginais() {
+    const ids = S.ids.slice();
+    await Promise.all(ids.map(async (id) => {
+      const r = await renderizarOriginal(id);
+      if (!S.aberto || !S.comparar || S.ids.indexOf(id) < 0) return;
+      S.orig[id] = Object.assign(S.orig[id] || {}, { res: r });
+      desenharComparacao(S.last);
+    }));
+  }
+
+  function desenharComparacao(res) {
+    if (!S.aberto || !S.comparar) return;
+    const K = 2.9, W = 210, H = 297;
+    S.ids.forEach((id, i) => {
+      const col = document.querySelector(`.pve-col[data-i="${i}"]`); if (!col) return;
+      const o = S.orig[id] && S.orig[id].res;
+      const cvO = col.querySelector('.pve-orig canvas'); const legO = col.querySelector('.pve-orig-leg');
+      const cvD = col.querySelector('.pve-dif canvas'); const legD = col.querySelector('.pve-dif-leg');
+      if (!o) { if (legO) legO.textContent = 'Carregando PDF salvo…'; return; }
+      if (o.erro) {
+        cvO.width = 10; cvO.height = 10; cvO.style.display = 'none';
+        if (legO) { legO.textContent = o.erro; legO.className = 'pve-vazio'; }
+        if (cvD) cvD.style.display = 'none';
+        if (legD) legD.textContent = 'Sem PDF salvo para comparar.';
+        return;
+      }
+      cvO.style.display = ''; if (cvD) cvD.style.display = '';
+      if (legO) legO.className = 'pve-orig-leg';
+      // Original: página 1 do PDF salvo, na proporção real da página
+      const largura = Math.round(W * K); const altura = Math.round(largura * o.canvas.height / o.canvas.width);
+      cvO.width = largura; cvO.height = altura;
+      const cx = cvO.getContext('2d');
+      cx.fillStyle = '#fff'; cx.fillRect(0, 0, largura, altura);
+      cx.drawImage(o.canvas, 0, 0, largura, altura);
+      cx.strokeStyle = '#b8bec7'; cx.lineWidth = 1; cx.strokeRect(0.5, 0.5, largura - 1, altura - 1);
+      if (legO) legO.textContent = `PDF salvo no banco — página 1${o.paginas > 1 ? ' de ' + o.paginas : ''} (${Math.round(o.wMm)}×${Math.round(o.hMm)} mm)`;
+
+      // Repete no original o elemento selecionado e o ponto clicado no cartaz com edições
+      const info = res && window.__baselinePDF[res.formato + '|' + id];
+      const card0 = res && (res.formato === 'unir' ? res.canvases[i] : (res.items[i] && res.items[i].canvas));
+      const attrs = col.querySelector('.pve-orig-attrs');
+      if (info && card0 && info.rectsBase) {
+        const g = geomA4(card0, info, cvO.width, W * cvO.height / cvO.width);
+        const rb = info.rectsBase[S.sel[i]];
+        if (rb && rb.w >= 1 && rb.h >= 1) realce(cx, g.ox + rb.x * g.f, g.oy + rb.y * g.f, rb.w * g.f, rb.h * g.f);
+        if (S.clk[i]) marcador(cx, g.ox + S.clk[i].x * g.f, g.oy + S.clk[i].y * g.f);
+        montarFormOrig(i, attrs, info);
+      } else if (attrs) {
+        attrs.innerHTML = '<div class="pve-load">Aguardando a prévia gerada…</div>';
+      }
+
+      // Diferença: cartaz gerado posicionado como em JUNTAR/SALVAR (A4 retrato) sobre o original, modo "difference"
+      if (!res || !cvD) return;
+      const cardCanvas = res.formato === 'unir' ? res.canvases[i] : (res.items[i] && res.items[i].canvas);
+      if (!cardCanvas) return;
+      cvD.width = Math.round(W * K); cvD.height = Math.round(H * K);
+      const d = cvD.getContext('2d');
+      d.fillStyle = '#fff'; d.fillRect(0, 0, cvD.width, cvD.height);
+      const ro = Math.min(cvD.width / o.canvas.width, cvD.height / o.canvas.height);
+      const ow = o.canvas.width * ro, oh = o.canvas.height * ro;
+      d.drawImage(o.canvas, (cvD.width - ow) / 2, (cvD.height - oh) / 2, ow, oh);
+      const ciD = !!cardCanvas.__comImagem;
+      const r = ciD ? Math.max(W / cardCanvas.width, H / cardCanvas.height) : Math.min(W / cardCanvas.width, H / cardCanvas.height);
+      const w = ciD ? W : cardCanvas.width * r, h = ciD ? H : cardCanvas.height * r;
+      d.globalCompositeOperation = 'difference';
+      d.drawImage(cardCanvas, ciD ? 0 : ((W - w) / 2 + 3) * K, ciD ? 0 : ((H - h) / 2 - 5) * K, w * K, h * K);
+      d.fillStyle = '#fff'; d.fillRect(0, 0, cvD.width, cvD.height); // inverte: igual = branco
+      d.globalCompositeOperation = 'source-over';
+      if (info) {
+        const g2 = geomA4(cardCanvas, info, cvD.width, H);
+        const re = info.rects[S.sel[i]];
+        if (re && re.w >= 1 && re.h >= 1) realce(d, g2.ox + re.x * g2.f, g2.oy + re.y * g2.f, re.w * g2.f, re.h * g2.f);
+        if (S.clk[i]) marcador(d, g2.ox + S.clk[i].x * g2.f, g2.oy + S.clk[i].y * g2.f);
+      }
+      d.strokeStyle = '#b8bec7'; d.lineWidth = 1; d.strokeRect(0.5, 0.5, cvD.width - 1, cvD.height - 1);
+      if (legD) legD.textContent = 'Branco = igual ao PDF salvo; cores/escuro = diferente (cartaz gerado sobreposto ao original em A4 retrato).';
+    });
+  }
+
+  // Posição do cartaz dentro da folha A4 retrato (mesma geometria de JUNTAR / SALVAR NOVA DATA)
+  function geomA4(card, info, canvasW, hMm) {
+    const W = 210;
+    if (card.__comImagem) { const kk0 = canvasW / W; return { ox: 0, oy: 0, f: (W * kk0) / info.cardW }; }
+    const r = Math.min(W / card.width, hMm / card.height);
+    const w = card.width * r, h = card.height * r, kk = canvasW / W;
+    return { ox: ((W - w) / 2 + 3) * kk, oy: ((hMm - h) / 2 - 5) * kk, f: (w * kk) / info.cardW };
+  }
+  function realce(ctx, x, y, w, h) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,138,28,.18)'; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = '#ff8a1c'; ctx.lineWidth = 3; ctx.setLineDash([8, 5]); ctx.strokeRect(x, y, w, h);
+    ctx.restore();
+  }
+  function marcador(ctx, px, py) {
+    ctx.save();
+    ctx.strokeStyle = '#e74c3c'; ctx.fillStyle = 'rgba(231,76,60,.25)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(px, py, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(px - 22, py); ctx.lineTo(px + 22, py); ctx.moveTo(px, py - 22); ctx.lineTo(px, py + 22); ctx.stroke();
+    ctx.restore();
+  }
+
+  // Atribuições do elemento selecionado no ORIGINAL: somente leitura, só para comparação
+  function montarFormOrig(i, host, info) {
+    if (!host) return;
+    const k = S.sel[i]; const base = info.base[k];
+    if (!base) { host.innerHTML = ''; return; }
+    const el = ELEMENTOS.find(e => e.k === k);
+    const rb = info.rectsBase && info.rectsBase[k];
+    const det = host.querySelector('details');
+    const aberto = det ? det.open : true;
+    let h = `<details${aberto ? ' open' : ''}><summary>Atribuições do original — ${esc(el ? el.nome : k)} (somente leitura)</summary>`;
+    h += '<div class="pve-nota">O PDF salvo é uma imagem: estes são os valores que o gerador atribui a este cartaz sem nenhuma edição.</div>';
+    if (rb) h += `<div class="pve-nota">Caixa no cartaz: x ${Math.round(rb.x)} · y ${Math.round(rb.y)} · ${Math.round(rb.w)}×${Math.round(rb.h)} px</div>`;
+    h += '<div class="pve-grid">';
+    PROPS.forEach(([p, rot]) => {
+      h += `<label class="pve-f"><span>${esc(rot)}</span><input type="text" disabled value="${esc(base[p])}"></label>`;
+    });
+    h += '</div>';
+    if (k !== 'area') h += `<label class="pve-txt"><span>Conteúdo textual</span><textarea disabled>${esc(base.text)}</textarea></label>`;
+    h += '</details>';
+    host.innerHTML = h;
+  }
+
+  // "Salvar Nova Data" grava no Firebase: no comparador só a prévia é permitida
+  function atualizarAplicar() {
+    const b = document.getElementById('pve-aplicar'); if (!b) return;
+    const bloquear = S.comparar && S.formato === 'salvar';
+    b.disabled = bloquear;
+    b.title = bloquear ? 'Salvar Nova Data grava no Firebase. Aqui só é possível comparar/ajustar a prévia; use o botão real “Salvar Nova Data”.' : '';
+  }
+
+  // --- Abrir / fechar / aplicar ---
+  function abrir(ids, opts) {
+    montarModal();
+    window.__pdfOverrides = {};
+    S.comparar = !!(opts && opts.comparar);
+    S.clk = []; S.place = [];
+    S.ids = ids.slice(); S.sel = ids.map(() => 'desc'); S.last = null; S.hit = [];
+    // Comparar: o PDF salvo é 1 cartaz por A4 retrato, então começa em "1 página por folha"
+    S.formato = S.comparar ? 'juntar' : (ids.length === 2 ? 'unir' : 'juntar');
+    S.aberto = true;
+    const m = document.getElementById('pve-modal');
+    m.classList.toggle('comparar', S.comparar); m.classList.remove('com-dif');
+    const chk = document.getElementById('pve-dif-chk'); if (chk) chk.checked = false;
+    document.getElementById('pve-titulo').textContent = S.comparar
+      ? '🔍 Comparar cartaz gerado × PDF original salvo'
+      : '✏️ Pré-visualização e edição dos cartazes';
+    document.getElementById('pve-aviso').innerHTML = S.comparar
+      ? 'À esquerda do cartaz: <b>PDF original salvo</b>; ao lado: <b>como o cartaz será gerado agora</b> no modo escolhido (2 por folha, 1 por folha ou Salvar Nova Data). Você pode editar o gerado (temporário) e ver o efeito; nada é salvo no Firebase. Clique no cartaz gerado para selecionar o elemento.'
+      : 'As alterações são <b>temporárias</b>: valem somente para o PDF gerado agora e nada é salvo no Firebase nem nos cartazes originais. Clique no cartaz da prévia para selecionar o elemento.';
+    m.querySelectorAll('input[name="pve-fmt"]').forEach(r => { r.checked = (r.value === S.formato); });
+    m.classList.add('aberto'); m.setAttribute('aria-hidden', 'false');
+    montarColunas();
+    atualizarAplicar();
+    agendar(0);
+    if (S.comparar) carregarOriginais();
+  }
+
+  function fechar(descartar) {
+    S.aberto = false; clearTimeout(S.timer);
+    const m = document.getElementById('pve-modal');
+    if (m) { m.classList.remove('aberto'); m.setAttribute('aria-hidden', 'true'); }
+    if (descartar) window.__limparOverridesPDF();
+  }
+
+  async function aplicar() {
+    if (S.comparar && S.formato === 'salvar') {
+      alert('“Salvar Nova Data” grava no Firebase e não é executado a partir do comparador. Use o botão real “Salvar Nova Data”.');
+      return;
+    }
+    const total = S.ids.reduce((n, id) => n + (typeof obterQuantidadeCopias === 'function' ? obterQuantidadeCopias(id) : 1), 0);
+    if (S.formato === 'unir' && total < 2) {
+      alert('"2 páginas por folha" exige ao menos 2 cartazes no total (somando as cópias). Escolha "1 página por folha" ou aumente as cópias.');
+      return;
+    }
+    clearTimeout(S.timer);
+    const btnAp = document.getElementById('pve-aplicar'); btnAp.disabled = true;
+    while (S.rodando) await new Promise(r => setTimeout(r, 100));
+    const fmt = S.formato;
+    fechar(false); // mantém as edições temporárias para a geração real
+    window.__pdfOverridesEmUso = true;
+    btnAp.disabled = false;
+    // Geração real: usa o handler existente; ele descarta as edições ao terminar.
+    document.getElementById(MAPA_BTN[fmt] || 'btn-juntar-todos').click();
+  }
+
+  // Rastreio: roda a prévia real do formato e registra QUAL linha do ouvinte definiu cada
+  // propriedade de estilo dos elementos do cartaz (usado pelo exportador de ouvintes).
+  window.__pveColetarTraco = async function (formato) {
+    while (S.rodando) await new Promise(r => setTimeout(r, 100));
+    S.rodando = true; S.pendente = false;
+    const registros = [];
+    const instalados = [];
+    const chaves = new Set(PROPS.map(x => x[0]));
+    ELEMENTOS.forEach(e => {
+      const el = document.getElementById(e.id); if (!el) return;
+      const real = el.style;
+      const prox = new Proxy(real, {
+        get(t, p) { const v = Reflect.get(t, p, t); return typeof v === 'function' ? v.bind(t) : v; },
+        set(t, p, v) {
+          if (typeof p === 'string' && chaves.has(p)) {
+            registros.push({ idx: window.__pveTraceCount || 0, k: e.k, p, v: String(v), stack: new Error().stack });
+          }
+          return Reflect.set(t, p, v, t);
+        }
+      });
+      try { Object.defineProperty(el, 'style', { configurable: true, get() { return prox; } }); instalados.push(el); } catch (_) {}
+    });
+    const btn = document.getElementById(formato === 'juntar' ? 'btn-juntar-todos' : 'btn-unir-cartazes');
+    const fim = new Promise(r => { window.__previewFim = r; });
+    window.__previewSelecionados = S.ids.slice();
+    window.__previewAcc = [];
+    window.__previewScale = 1;
+    window.__previewCB = () => {};
+    window.__pveTraceCount = 0;
+    window.__pveTracing = true;
+    window.__emPreviewPDF = true;
+    try {
+      btn.click();
+      await Promise.race([fim, new Promise(r => setTimeout(r, 90000))]);
+    } finally {
+      window.__emPreviewPDF = false; window.__pveTracing = false;
+      window.__previewSelecionados = null; window.__previewCB = null;
+      window.__previewFim = null; window.__previewScale = null; window.__previewAcc = [];
+      instalados.forEach(el => { try { delete el.style; } catch (_) {} });
+      S.rodando = false;
+    }
+    return { registros, ok: instalados.length > 0 };
+  };
+
+  document.getElementById('btn-preview-editar-cartazes').addEventListener('click', () => {
+    if (!window.__admAtivo) { return; } // respeita o MODO ADM já existente
+    const ids = Array.from(window.cartazesSelecionados || []).filter(id => (window.listaCartazesMemoria || {})[id]);
+    if (ids.length === 0) { alert('Selecione ao menos um cartaz na tabela para pré-visualizar/editar.'); return; }
+    if (ids.length > 2) { alert(`O editor aceita no máximo 2 cartazes selecionados (você selecionou ${ids.length}).`); return; }
+    abrir(ids);
+  });
+
+  document.getElementById('btn-comparar-cartazes').addEventListener('click', () => {
+    if (!window.__admAtivo) { return; } // visível/ativo somente no MODO ADM
+    const ids = Array.from(window.cartazesSelecionados || []).filter(id => (window.listaCartazesMemoria || {})[id]);
+    if (ids.length === 0) { alert('Selecione ao menos um cartaz na tabela para comparar com o PDF salvo.'); return; }
+    if (ids.length > 2) { alert(`O comparador aceita no máximo 2 cartazes selecionados (você selecionou ${ids.length}).`); return; }
+    abrir(ids, { comparar: true });
+  });
+})();
+</script>
+
+<script>
+// =========================================================
+// EXPORTADOR DE OUVINTES (editor de pré-visualização)
+// Entrega o código REAL do ouvinte, alterando diretamente a(s) linha(s) onde cada
+// propriedade editada é definida (ex.: rOut.style.fontSize = '200px' -> '60px').
+// Quando a propriedade vem do CSS (nenhuma linha a alterar), insere uma linha nova no ramo certo do ouvinte.
+// A linha é descoberta rastreando a prévia real (Proxy no style + stack trace).
+// Nada é gravado no Firebase.
+// =========================================================
+(() => {
+  'use strict';
+
+  // ---------- varredura de código JS ciente de strings/comentários/regex ----------
+  function pularString(src, p, aspa) {
+    for (let i = p + 1; i < src.length; i++) {
+      if (src[i] === '\\') { i++; continue; }
+      if (src[i] === aspa) return i;
+    }
+    return src.length;
+  }
+  function pularRegex(src, p) {
+    let classe = false;
+    for (let i = p + 1; i < src.length; i++) {
+      const c = src[i];
+      if (c === '\\') { i++; continue; }
+      if (c === '[') classe = true;
+      else if (c === ']') classe = false;
+      else if (c === '/' && !classe) return i;
+      else if (c === '\n') return p;
+    }
+    return p;
+  }
+  function pularTemplate(src, p) {
+    for (let i = p + 1; i < src.length; i++) {
+      const c = src[i];
+      if (c === '\\') { i++; continue; }
+      if (c === '`') return i;
+      if (c === '$' && src[i + 1] === '{') {
+        const f = acharFechamento(src, i + 1);
+        if (f < 0) return src.length;
+        i = f;
+      }
+    }
+    return src.length;
+  }
+  function acharFechamento(src, abre) {
+    let prof = 0, ult = '';
+    for (let p = abre; p < src.length; p++) {
+      const c = src[p], n = src[p + 1];
+      if (c === '/' && n === '/') { const q = src.indexOf('\n', p); if (q < 0) return -1; p = q; continue; }
+      if (c === '/' && n === '*') { const q = src.indexOf('*/', p + 2); if (q < 0) return -1; p = q + 1; continue; }
+      if (c === '"' || c === "'") { p = pularString(src, p, c); ult = c; continue; }
+      if (c === '`') { p = pularTemplate(src, p); ult = c; continue; }
+      if (c === '/') {
+        if (ult === '' || /[(,=:\[!&|?{};]/.test(ult)) {
+          const q = pularRegex(src, p);
+          if (q !== p) { p = q; ult = '/'; continue; }
+        }
+        ult = c; continue;
+      }
+      if (c === '{') prof++;
+      else if (c === '}') { prof--; if (prof === 0) return p; }
+      if (!/\s/.test(c)) ult = c;
+    }
+    return -1;
+  }
+
+  function lerOuvinte(idBotao) {
+    const marca = `document.getElementById('${idBotao}').addEventListener('click', async () => {`;
+    for (const s of document.querySelectorAll('script')) {
+      const t = s.textContent || '';
+      const ini = t.indexOf(marca);
+      if (ini < 0) continue;
+      const fecha = acharFechamento(t, ini + marca.length - 1);
+      if (fecha < 0) return null;
+      let fim = fecha + 1;
+      while (/\s/.test(t[fim] || '')) fim++;
+      if (t[fim] === ')') fim++;
+      if (t[fim] === ';') fim++;
+      let comeco = ini; while (comeco > 0 && t[comeco - 1] !== '\n') comeco--;
+      return { scriptText: t, comeco, texto: t.slice(comeco, fim) };
+    }
+    return null;
+  }
+
+  const linhaDe = (texto, pos) => { let n = 1; for (let i = 0; i < pos; i++) if (texto.charCodeAt(i) === 10) n++; return n; };
+  const frames = (stack) => String(stack || '').split('\n').map(l => {
+    const m = /:(\d+):(\d+)\)?\s*$/.exec(l.trim());
+    return m ? { line: +m[1], col: +m[2] } : null;
+  }).filter(Boolean);
+
+  const IDS_DOM = {
+    desc: 'desc-render', antigo: 'antigo-render', rs: 'rs-render', reais: 'reais-render',
+    centavos: 'centavos-render', cada: 'cada-render', rodape: 'rodape-render', area: 'area-preco-render'
+  };
+  const NOMES_EL = {
+    desc: 'Descrição', antigo: 'Preço antigo', rs: 'R$ / POR:', reais: 'Reais',
+    centavos: 'Centavos', cada: 'CADA', rodape: 'Rodapé', area: 'Bloco de preço'
+  };
+  const varDe = (texto, k) => {
+    const m = new RegExp("const\\s+(\\w+)\\s*=\\s*document\\.getElementById\\('" + IDS_DOM[k] + "'\\)").exec(texto);
+    return m ? m[1] : null;
+  };
+  const tituloCartaz = (id) => {
+    const item = (window.listaCartazesMemoria || {})[id] || {};
+    const t = String(item.descricaoText || id);
+    const m = /^\[([^\]]*)\]\s*([\s\S]*)$/.exec(t);
+    return m ? `${m[1]} · ${m[2]}`.trim() : t;
+  };
+
+  // Gera { codigo, resumo[], naoEncontrados[], naoExportaveis[] }
+  async function gerar(idBotao) {
+    const S = window.__pveEstado;
+    const idTracado = idBotao === 'btn-salvar-lote' ? 'btn-unir-cartazes' : idBotao; // salvar-lote não tem modo prévia: usa o mesmo trecho do UNIR
+    const fmtTraco = idTracado === 'btn-juntar-todos' ? 'juntar' : 'unir';
+    const H = lerOuvinte(idTracado);
+    const A = idTracado === idBotao ? H : lerOuvinte(idBotao);
+    if (!H || !A) return null;
+
+    const resumo = [], naoEncontrados = [], naoExportaveis = [];
+    const edic = window.__pdfOverrides || {};
+    const temEdicao = S.ids.some(id => edic[id] && Object.keys(edic[id]).length);
+    const linhasH = H.texto.split('\n');
+    const linhasA = (A === H) ? linhasH.slice() : A.texto.split('\n');
+
+    const insercoes = {};   // idxA -> [{ chave, vA, p, lit, rotulo }]
+    const resetsNovos = {}; // 'var|prop' -> true
+    if (temEdicao) {
+      // calibração: relaciona a numeração da stack com as linhas do script
+      const marca = '/*PVE-' + 'CALIB*/';
+      const iCal = H.scriptText.indexOf(marca);
+      const f0 = frames(window.__pveCalibStack)[0];
+      if (iCal < 0 || !f0) {
+        naoEncontrados.push('Não foi possível calibrar o rastreio de linhas neste navegador. Nenhuma edição foi aplicada ao código.');
+      } else {
+        const offset = f0.line - linhaDe(H.scriptText, iCal);
+        const inicioH = linhaDe(H.scriptText, H.comeco);
+        const tr = await window.__pveColetarTraco(fmtTraco);
+        if (!tr.ok) naoEncontrados.push('Não foi possível rastrear os elementos do cartaz.');
+
+        const ultimo = {};
+        tr.registros.forEach(r => { if (r.v.trim() !== '') ultimo[r.idx + '|' + r.k + '|' + r.p] = r; });
+        const aplicados = {};
+
+        // Converte o índice de linha do ouvinte rastreado para o ouvinte que será exportado
+        const mapearIdx = (idxH) => {
+          if (A === H) return idxH;
+          const txt = linhasH[idxH].trim();
+          const ocorr = linhasH.slice(0, idxH + 1).filter(l => l.trim() === txt).length;
+          let c = 0;
+          for (let j = 0; j < linhasA.length; j++) { if (linhasA[j].trim() === txt && ++c === ocorr) return j; }
+          return -1;
+        };
+        // Linha do ouvinte (instrução completa "var.style.prop = ...;") que executou um registro do rastreio
+        const linhaDoRegistro = (reg, vk) => {
+          const reL = new RegExp('^\\s*' + vk + '\\.style\\.' + reg.p + '\\s*=[^;]*;\\s*$');
+          for (const f of frames(reg.stack)) {
+            const idx = (f.line - offset) - inicioH;
+            if (idx < 0 || idx >= linhasH.length) continue;
+            if (reL.test(linhasH[idx])) return idx;
+          }
+          return -1;
+        };
+        // Propriedade que vem do CSS: insere uma linha nova logo após a última instrução de estilo
+        // executada por ESTE cartaz (priorizando o mesmo elemento), ou seja, dentro do ramo certo.
+        const inserirLinha = (i, k, p, valor, vA, desc, rotulo) => {
+          const regs = tr.registros.filter(x => x.idx === i && x.v.trim() !== '');
+          let idxH = -1;
+          for (const mesmo of [true, false]) {
+            for (let n = regs.length - 1; n >= 0 && idxH < 0; n--) {
+              const reg = regs[n];
+              if (mesmo !== (reg.k === k)) continue;
+              const vk = varDe(H.texto, reg.k); if (!vk) continue;
+              idxH = linhaDoRegistro(reg, vk);
+            }
+            if (idxH >= 0) break;
+          }
+          if (idxH < 0) { naoEncontrados.push(`${desc} (vem do CSS e não há ponto de inserção identificado no ouvinte)`); return; }
+          const idxA = mapearIdx(idxH);
+          if (idxA < 0) { naoEncontrados.push(`${desc} (ponto de inserção não encontrado em ${idBotao})`); return; }
+          const lit = "'" + String(valor).trim().replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
+          const chave = idxA + '|' + vA + '|' + p;
+          const lista = (insercoes[idxA] = insercoes[idxA] || []);
+          const ja = lista.find(x => x.chave === chave);
+          if (ja) {
+            if (ja.lit !== lit) naoEncontrados.push(`Conflito na inserção após a linha ${idxA + 1}: ${ja.rotulo} e ${rotulo} editaram ${vA}.style.${p} com valores diferentes; prevaleceu o do ${rotulo}.`);
+            ja.lit = lit; ja.rotulo = rotulo; return;
+          }
+          lista.push({ chave, vA, p, lit, rotulo });
+          resetsNovos[vA + '|' + p] = true;
+        };
+
+        S.ids.forEach((id, i) => {
+          const ov = edic[id]; if (!ov) return;
+          const rotulo = `cartaz ${i + 1}: ${tituloCartaz(id)}`;
+          Object.keys(ov).forEach(k => {
+            const o = ov[k];
+            if (typeof o.text === 'string') naoExportaveis.push(`${rotulo} — ${NOMES_EL[k]}: texto editado (o texto vem dos dados do cartaz, não do código)`);
+            if (o.extra) naoExportaveis.push(`${rotulo} — ${NOMES_EL[k]}: CSS livre (“${o.extra.trim()}”) não tem linha correspondente`);
+            Object.entries(o.props || {}).forEach(([p, valor]) => {
+              const desc = `${rotulo} — ${NOMES_EL[k]} · ${p} = ${valor}`;
+              const vH = varDe(H.texto, k), vA = varDe(A.texto, k);
+              const r = ultimo[i + '|' + k + '|' + p];
+              if (!vH || !vA) { naoEncontrados.push(`${desc} (elemento não encontrado no código do ouvinte)`); return; }
+              if (!r) { inserirLinha(i, k, p, valor, vA, desc, rotulo); return; }
+
+              // linha do ouvinte que executou a definição
+              let idxH = -1;
+              const reH = new RegExp('\\b' + vH + '\\.style\\.' + p + '\\s*=');
+              for (const f of frames(r.stack)) {
+                const idx = (f.line - offset) - inicioH;
+                if (idx < 0 || idx >= linhasH.length) continue;
+                if (reH.test(linhasH[idx])) { idxH = idx; break; }
+              }
+              if (idxH < 0) { naoEncontrados.push(`${desc} (linha de origem não identificada)`); return; }
+
+              // se o ouvinte exportado é outro (salvar-lote), localiza a linha idêntica nele
+              let idxA = idxH;
+              if (A !== H) {
+                const txt = linhasH[idxH].trim();
+                const ocorr = linhasH.slice(0, idxH + 1).filter(l => l.trim() === txt).length;
+                idxA = -1; let c = 0;
+                for (let j = 0; j < linhasA.length; j++) { if (linhasA[j].trim() === txt && ++c === ocorr) { idxA = j; break; } }
+                if (idxA < 0) { naoEncontrados.push(`${desc} (linha equivalente não encontrada em ${idBotao})`); return; }
+              }
+
+              const re = new RegExp('(\\b' + vA + '\\.style\\.' + p + '\\s*=\\s*)([^;\\n]+)(;)');
+              const m = re.exec(linhasA[idxA]);
+              if (!m) { naoEncontrados.push(`${desc} (instrução não localizada na linha)`); return; }
+              const lit = "'" + String(valor).trim().replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
+              const chave = idxA + '|' + vA + '|' + p;
+              if (aplicados[chave] && aplicados[chave].lit !== lit) {
+                naoEncontrados.push(`Conflito na linha ${idxA + 1}: ${aplicados[chave].rotulo} e ${rotulo} editaram a mesma instrução com valores diferentes; prevaleceu o do ${rotulo}.`);
+              }
+              aplicados[chave] = { lit, rotulo };
+              linhasA[idxA] = linhasA[idxA].replace(re, (_, a, b, c) => a + lit + c);
+              resumo.push(`Linha ${idxA + 1}: ${vA}.style.${p}: ${m[2].trim()}  →  ${lit}   (${rotulo})`);
+            });
+          });
+        });
+      }
+    }
+    // Aplica as linhas novas (de baixo para cima, para não deslocar os índices)
+    if (Object.keys(insercoes).length) {
+      const splices = [];
+      Object.keys(insercoes).forEach(ix => {
+        const idx = +ix;
+        const indent = (/^\s*/.exec(linhasA[idx]) || [''])[0];
+        const novas = insercoes[ix].map(x => {
+          resumo.push(`Nova linha após a linha ${idx + 1}: ${x.vA}.style.${x.p} = ${x.lit};   (${x.rotulo}; a propriedade vinha do CSS)`);
+          return `${indent}${x.vA}.style.${x.p} = ${x.lit}; // editado no editor de pré-visualização`;
+        });
+        splices.push({ pos: idx, linhas: novas });
+      });
+      // limpeza em resetEstilos, para o valor novo não vazar para os próximos cartazes
+      const iReset = linhasA.findIndex(l => /const\s+resetEstilos\s*=\s*\(\)\s*=>\s*\{/.test(l));
+      const reset = [];
+      Object.keys(resetsNovos).forEach(c => {
+        const [v, p] = c.split('|');
+        if (linhasA.some(l => new RegExp('\\b' + v + '\\.style\\.' + p + '\\s*=\\s*\'\'').test(l))) return;
+        reset.push(`    ${v}.style.${p} = '';`);
+      });
+      if (reset.length) {
+        if (iReset >= 0) { splices.push({ pos: iReset, linhas: reset }); resumo.push(`Em resetEstilos: ${reset.length} limpeza(s) nova(s) para as propriedades inseridas.`); }
+        else naoEncontrados.push('resetEstilos não encontrado em ' + idBotao + ': as linhas inseridas podem vazar para o próximo cartaz.');
+      }
+      splices.sort((a, b) => b.pos - a.pos).forEach(sp => linhasA.splice(sp.pos + 1, 0, ...sp.linhas));
+    }
+    return { codigo: linhasA.join('\n') + '\n', resumo, naoEncontrados, naoExportaveis };
+  }
+
+  // ---------- diálogo de exportação ----------
+  let nomeArquivo = 'ouvinte-exportado.js';
+  function garantirDialogo() {
+    let d = document.getElementById('pve-exp-overlay');
+    if (d) return d;
+    d = document.createElement('div');
+    d.id = 'pve-exp-overlay'; d.className = 'pve-exp-overlay';
+    d.innerHTML = `
+      <div class="pve-exp-box" role="dialog" aria-modal="true">
+        <header><span id="pve-exp-titulo">Ouvinte exportado</span><button type="button" id="pve-exp-fechar" title="Fechar">×</button></header>
+        <div class="pve-exp-info" id="pve-exp-info"></div>
+        <textarea id="pve-exp-texto" readonly spellcheck="false"></textarea>
+        <footer><span id="pve-exp-msg"></span><button type="button" id="pve-exp-copiar">Copiar código</button><button type="button" id="pve-exp-baixar">Baixar .js</button></footer>
+      </div>`;
+    document.body.appendChild(d);
+    d.addEventListener('click', e => { if (e.target === d) d.classList.remove('aberto'); });
+    document.getElementById('pve-exp-fechar').addEventListener('click', () => d.classList.remove('aberto'));
+    document.getElementById('pve-exp-copiar').addEventListener('click', async () => {
+      const ta = document.getElementById('pve-exp-texto'); const msg = document.getElementById('pve-exp-msg');
+      try { await navigator.clipboard.writeText(ta.value); msg.textContent = 'Código copiado!'; }
+      catch (_) { ta.select(); try { document.execCommand('copy'); msg.textContent = 'Código copiado!'; } catch (_e) { msg.textContent = 'Selecione o texto e copie com Ctrl+C.'; } }
+    });
+    document.getElementById('pve-exp-baixar').addEventListener('click', () => {
+      const blob = new Blob([document.getElementById('pve-exp-texto').value], { type: 'text/javascript;charset=utf-8' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nomeArquivo;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+    return d;
+  }
+
+  document.addEventListener('click', async (e) => {
+    const botao = e.target.closest && e.target.closest('#pve-exportar');
+    if (!botao || botao.disabled) return;
+    const S = window.__pveEstado; if (!S) return;
+    let alvo = document.getElementById('pve-exp-sel').value;
+    if (alvo === 'auto') alvo = S.formato === 'unir' ? 'btn-unir-cartazes' : (S.formato === 'salvar' ? 'btn-salvar-lote' : 'btn-juntar-todos');
+    const nomes = { 'btn-unir-cartazes': '2 páginas por folha', 'btn-juntar-todos': '1 página por folha', 'btn-salvar-lote': 'Salvar Nova Data' };
+
+    const textoOriginal = botao.textContent;
+    botao.disabled = true; botao.textContent = 'Gerando…';
+    let r = null;
+    try { r = await gerar(alvo); }
+    catch (err) { console.error(err); }
+    finally { botao.disabled = false; botao.textContent = textoOriginal; }
+    if (!r) { alert('Não foi possível localizar o código desse ouvinte nesta página.'); return; }
+
+    const partes = [];
+    if (r.resumo.length) partes.push('ALTERAÇÕES APLICADAS NO CÓDIGO:\n' + r.resumo.join('\n'));
+    else partes.push('Nenhuma linha do código foi alterada: o ouvinte abaixo é igual ao original.');
+    if (r.naoEncontrados.length) partes.push('NÃO APLICADAS (sem linha correspondente no código):\n' + r.naoEncontrados.join('\n'));
+    if (r.naoExportaveis.length) partes.push('NÃO EXPORTÁVEIS:\n' + r.naoExportaveis.join('\n'));
+
+    const d = garantirDialogo();
+    nomeArquivo = `ouvinte-${alvo.replace('btn-', '')}-editado.js`;
+    document.getElementById('pve-exp-titulo').textContent = `Ouvinte exportado: ${alvo} (${nomes[alvo]})`;
+    document.getElementById('pve-exp-info').textContent = partes.join('\n\n');
+    document.getElementById('pve-exp-texto').value = r.codigo;
+    document.getElementById('pve-exp-msg').textContent = '';
+    d.classList.add('aberto');
+  });
+})();
 </script>
 
 
