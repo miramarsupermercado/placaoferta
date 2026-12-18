@@ -667,17 +667,6 @@
       color:#222;
     }
 
-    @font-face { font-family:'Marquee'; src:url('Marquee.ttf') format('truetype'); font-weight:normal; font-style:normal; }
-    .cartaz.marquee-mode:not(.app-mode) .descricao,
-    .cartaz.marquee-mode:not(.app-mode) .preco-antigo,
-    .cartaz.marquee-mode:not(.app-mode) .rs,
-    .cartaz.marquee-mode:not(.app-mode) .big-value,
-    .cartaz.marquee-mode:not(.app-mode) .centavos,
-    .cartaz.marquee-mode:not(.app-mode) .cada { font-family:'Marquee',sans-serif !important; }
-    .cartaz.marquee-mode:not(.app-mode) .descricao,
-    .cartaz.marquee-mode:not(.app-mode) .cada { font-variation-settings:"wght" 500,"wdth" 75,"slnt" -8; }
-    .cartaz.marquee-mode:not(.app-mode) .big-value,
-    .cartaz.marquee-mode:not(.app-mode) .centavos { text-shadow:4px 3px #30344b54; }
     @font-face {
       font-family: 'UturnaRoundBold';
       src: url('UturnaRoundBold.ttf') format('truetype');
@@ -3948,41 +3937,6 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
 
       // Ponto único de captura (aplica, só durante a captura, as edições temporárias do editor)
       // Cartaz salvo com imagem: captura o cartaz inteiro (com o fundo); senão, só o miolo (como antes)
-        // Ativação condicional da fonte Marquee e dos ajustes correspondentes no cartaz renderizado.
-        {
-          const mqCartaz = document.getElementById('cartaz-render');
-          const mqAtivo = window.__marqueeDatasAtivo === true && !appMode;
-          mqCartaz.classList.toggle('marquee-mode', mqAtivo);
-          if (mqAtivo) {
-            const mqDesc = document.getElementById('desc-render');
-            const mqAntigo = document.getElementById('antigo-render');
-            const mqArea = document.getElementById('area-preco-render');
-            const mqReais = document.getElementById('reais-render');
-            const mqRs = document.getElementById('rs-render');
-            const mqCada = document.getElementById('cada-render');
-            const mqLen = mqDesc.textContent.length;
-            mqDesc.style.fontSize = (mqLen <= 10 ? 100 : mqLen <= 15 ? 85 : mqLen <= 25 ? 70 : mqLen <= 35 ? 55 : mqLen <= 60 ? 45 : 40) + 'px';
-            mqDesc.style.top = isOfertaDoDia ? '115px' : '165px';
-            mqDesc.style.lineHeight = '1';
-            const mqCadaLen = mqCada.textContent.length;
-            mqCada.style.fontSize = mqCadaLen > 4 && mqCadaLen <= 7 ? '25px' : '30px';
-            const mqShift = mqCadaLen > 7 ? 60 : mqCadaLen > 4 ? Math.min((mqCadaLen - 4) * 10, 30) : 0;
-            mqCada.style.left = (250 - mqShift) + 'px';
-            mqCada.style.marginBottom = '15px';
-            mqReais.style.fontSize = ((parts.reais || '').length >= 3 ? 160 : 200) + 'px';
-            mqRs.style.marginBottom = '10px';
-            mqRs.style.fontWeight = '600';
-            if ((item.precoAntigoText || item.precoAntesText) && !isOfertaDoDia) {
-              mqAntigo.style.fontSize = '22px';
-              const mqDigits = ((item.precoText || '').split(',')[0] || '').replace(/\D/g, '').length;
-              mqAntigo.style.top = '295px';
-              mqAntigo.style.right = mqDigits === 2 ? '150px' : mqDigits <= 1 ? '130px' : '0px';
-              mqArea.style.top = mqDigits <= 2 ? '220px' : '280px';
-            } else if (isOfertaDoDia && (item.precoAntigoText || item.precoAntesText)) {
-              mqAntigo.style.fontSize = '28px';
-            }
-          }
-        }
       const comImg = window.hqItemComImagem(item);
       const canvas = await window.__renderPDFCanvas(comImg ? document.getElementById('cartaz-render') : containerRender, {
         scale: 3,
@@ -4672,41 +4626,6 @@ document.getElementById('btn-salvar-lote').addEventListener('click', async () =>
         }
         // --- FIM DA FIDELIDADE VISUAL ---
 
-        // Ativação condicional da fonte Marquee e dos ajustes correspondentes no cartaz renderizado.
-        {
-          const mqCartaz = document.getElementById('cartaz-render');
-          const mqAtivo = window.__marqueeDatasAtivo === true && !appMode;
-          mqCartaz.classList.toggle('marquee-mode', mqAtivo);
-          if (mqAtivo) {
-            const mqDesc = document.getElementById('desc-render');
-            const mqAntigo = document.getElementById('antigo-render');
-            const mqArea = document.getElementById('area-preco-render');
-            const mqReais = document.getElementById('reais-render');
-            const mqRs = document.getElementById('rs-render');
-            const mqCada = document.getElementById('cada-render');
-            const mqLen = mqDesc.textContent.length;
-            mqDesc.style.fontSize = (mqLen <= 10 ? 100 : mqLen <= 15 ? 85 : mqLen <= 25 ? 70 : mqLen <= 35 ? 55 : mqLen <= 60 ? 45 : 40) + 'px';
-            mqDesc.style.top = isOfertaDoDia ? '115px' : '165px';
-            mqDesc.style.lineHeight = '1';
-            const mqCadaLen = mqCada.textContent.length;
-            mqCada.style.fontSize = mqCadaLen > 4 && mqCadaLen <= 7 ? '25px' : '30px';
-            const mqShift = mqCadaLen > 7 ? 60 : mqCadaLen > 4 ? Math.min((mqCadaLen - 4) * 10, 30) : 0;
-            mqCada.style.left = (250 - mqShift) + 'px';
-            mqCada.style.marginBottom = '15px';
-            mqReais.style.fontSize = ((parts.reais || '').length >= 3 ? 160 : 200) + 'px';
-            mqRs.style.marginBottom = '10px';
-            mqRs.style.fontWeight = '600';
-            if ((item.precoAntigoText || item.precoAntesText) && !isOfertaDoDia) {
-              mqAntigo.style.fontSize = '22px';
-              const mqDigits = ((item.precoText || '').split(',')[0] || '').replace(/\D/g, '').length;
-              mqAntigo.style.top = '295px';
-              mqAntigo.style.right = mqDigits === 2 ? '150px' : mqDigits <= 1 ? '130px' : '0px';
-              mqArea.style.top = mqDigits <= 2 ? '220px' : '280px';
-            } else if (isOfertaDoDia && (item.precoAntigoText || item.precoAntesText)) {
-              mqAntigo.style.fontSize = '28px';
-            }
-          }
-        }
         // Cria o canvas individual usando escala idêntica à do index.html para união combinada
         // Cartaz salvo com imagem: captura o cartaz inteiro (com o fundo); senão, só o miolo (como antes)
         const comImgU = window.hqItemComImagem(item);
@@ -5277,41 +5196,6 @@ if (appMode) {
         }
 
         // Cartaz salvo com imagem: captura o cartaz inteiro (com o fundo); senão, só o miolo (como antes)
-        // Ativação condicional da fonte Marquee e dos ajustes correspondentes no cartaz renderizado.
-        {
-          const mqCartaz = document.getElementById('cartaz-render');
-          const mqAtivo = window.__marqueeDatasAtivo === true && !appMode;
-          mqCartaz.classList.toggle('marquee-mode', mqAtivo);
-          if (mqAtivo) {
-            const mqDesc = document.getElementById('desc-render');
-            const mqAntigo = document.getElementById('antigo-render');
-            const mqArea = document.getElementById('area-preco-render');
-            const mqReais = document.getElementById('reais-render');
-            const mqRs = document.getElementById('rs-render');
-            const mqCada = document.getElementById('cada-render');
-            const mqLen = mqDesc.textContent.length;
-            mqDesc.style.fontSize = (mqLen <= 10 ? 100 : mqLen <= 15 ? 85 : mqLen <= 25 ? 70 : mqLen <= 35 ? 55 : mqLen <= 60 ? 45 : 40) + 'px';
-            mqDesc.style.top = isOfertaDoDia ? '115px' : '165px';
-            mqDesc.style.lineHeight = '1';
-            const mqCadaLen = mqCada.textContent.length;
-            mqCada.style.fontSize = mqCadaLen > 4 && mqCadaLen <= 7 ? '25px' : '30px';
-            const mqShift = mqCadaLen > 7 ? 60 : mqCadaLen > 4 ? Math.min((mqCadaLen - 4) * 10, 30) : 0;
-            mqCada.style.left = (250 - mqShift) + 'px';
-            mqCada.style.marginBottom = '15px';
-            mqReais.style.fontSize = ((parts.reais || '').length >= 3 ? 160 : 200) + 'px';
-            mqRs.style.marginBottom = '10px';
-            mqRs.style.fontWeight = '600';
-            if ((item.precoAntigoText || item.precoAntesText) && !isOfertaDoDia) {
-              mqAntigo.style.fontSize = '22px';
-              const mqDigits = ((item.precoText || '').split(',')[0] || '').replace(/\D/g, '').length;
-              mqAntigo.style.top = '295px';
-              mqAntigo.style.right = mqDigits === 2 ? '150px' : mqDigits <= 1 ? '130px' : '0px';
-              mqArea.style.top = mqDigits <= 2 ? '220px' : '280px';
-            } else if (isOfertaDoDia && (item.precoAntigoText || item.precoAntesText)) {
-              mqAntigo.style.fontSize = '28px';
-            }
-          }
-        }
         const comImgJ = window.hqItemComImagem(item);
         const canvas = await window.__renderPDFCanvas(comImgJ ? document.getElementById('cartaz-render') : containerRender, { scale: 3, useCORS: true, backgroundColor: null }, id, 'juntar');
         canvas.__comImagem = comImgJ;
@@ -5662,29 +5546,11 @@ if (appMode) {
     admAplicarVisibilidade();
   });
 
-  // Opções do admin: renderização OFERTA APP e fonte Marquee (independentes).
+  // Opção do admin: padronizar a renderização da OFERTA APP (unir = juntar)
   window.__ofertaAppUnificada = false;
-  window.__marqueeDatasAtivo = false;
-  function aplicarMarqueeDatas() {
-    const ativo = window.__marqueeDatasAtivo === true;
-    document.querySelectorAll('#cartaz-render, .cartaz-render, .cartaz').forEach(el => el.classList.toggle('marquee-mode', ativo));
-    if (!ativo) {
-      // Remove propriedades exclusivas do modo Marquee; o layout padrão é recalculado na próxima exportação.
-      const desc = document.getElementById('desc-render');
-      const cada = document.getElementById('cada-render');
-      const rs = document.getElementById('rs-render');
-      if (desc) desc.style.lineHeight = '';
-      if (cada) cada.style.marginBottom = '';
-      if (rs) { rs.style.marginBottom = ''; rs.style.fontWeight = ''; }
-    }
-  }
   onValue(ref(db, 'configuracoes/opcoesDatas'), snap => {
-    const op = snap.exists() ? (snap.val() || {}) : {};
-    window.__ofertaAppUnificada = op.ofertaAppUnificada === true;
-    window.__marqueeDatasAtivo = op.marqueeDatas === true;
-    aplicarMarqueeDatas();
+    window.__ofertaAppUnificada = snap.exists() && snap.val()?.ofertaAppUnificada === true;
   });
-  new MutationObserver(aplicarMarqueeDatas).observe(document.body, { childList:true, subtree:true });
 
   // Reaplica os estados quando a tabela é recriada/paginada/filtrada.
   const admObserver = new MutationObserver(() => admAplicarInterface());
