@@ -139,10 +139,23 @@
             <input type="checkbox" id="adm-opt-oferta-app">
             🔗 Padronizar placa "OFERTA APP": "2 páginas por folha" (unir-cartazes) renderiza igual ao "1 página por folha" (juntar-todos)
           </label>
-          <div style="font-size:12px;color:#68727e;margin-top:6px">
+          <div style="font-size:12px;color:#68727e;margin:6px 0 12px">
             Ativado: fontes, posições do preço, "DE/POR", "cada" e rodapé da OFERTA APP seguem exatamente o layout do <b>juntar-todos</b> também no <b>unir-cartazes</b>.
-            Salvo automaticamente ao alternar (não depende do botão "Salvar configuração"). <span id="adm-opt-oferta-app-status"></span>
+            <span id="adm-opt-oferta-app-status"></span>
           </div>
+          <hr style="border:0;border-top:1px solid #ead9b9;margin:10px 0">
+          <label class="adm-switch" style="font-size:13px">
+            <input type="checkbox" id="adm-opt-marquee-datas">
+            🔤 Usar fonte Marquee nos cartazes gerados/exportados em datas.html
+          </label>
+          <div style="font-size:12px;color:#68727e;margin-top:5px">Ativa também os ajustes de tamanho e posicionamento necessários para essa fonte. <span id="adm-opt-marquee-datas-status"></span></div>
+        </div>
+        <div id="adm-opcoes-index" class="adm-info" style="display:none;background:#fff8ec;border-color:#f1d9a8">
+          <label class="adm-switch" style="font-size:13px">
+            <input type="checkbox" id="adm-opt-marquee-index">
+            🔤 Usar fonte Marquee na criação de cartazes em index.html
+          </label>
+          <div style="font-size:12px;color:#68727e;margin-top:5px">Ativa também os ajustes de tamanho e posicionamento necessários para essa fonte. <span id="adm-opt-marquee-index-status"></span></div>
         </div>
         <div class="adm-table-wrap">
           <table id="adm-permissoes-table">
@@ -252,6 +265,7 @@
 
 <div id="adm-picker"><div class="barra">🎯 Clique simples = seleciona o elemento &nbsp;|&nbsp; Ctrl + clique = usa a página normalmente (ex.: escolher o encarte)<button type="button" id="adm-picker-cancelar">Cancelar</button></div><iframe id="adm-picker-frame" title="Página para seleção"></iframe></div>
 
+<script src="orientacao-visual.js?v=1"></script>
 <script type="module">
 import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
 import { getDatabase, ref, onValue, update, remove, set, get } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
@@ -700,6 +714,11 @@ function admIniciarSelecao(campo) {
 $('adm-picker-cancelar').onclick = fecharPicker;
 
 // ===== Dicas e orientações =====
+  const admEditor = window.OrientacaoVisual?.criarEditor(document.getElementById('adm-dica-texto'), {
+    contexto: () => ({ tipo:$('adm-dica-tipo').value, titulo:$('adm-dica-titulo').value.trim(), cor:$('adm-dica-cor-tipo').value })
+  });
+  ['adm-dica-titulo','adm-dica-cor-tipo'].forEach(i=>$(i).addEventListener('input',()=>admEditor?.atualizar()));
+  $('adm-dica-tipo').addEventListener('change',()=>admEditor?.atualizar());
   function admAtualizarCores() {
     const ct=document.getElementById('adm-dica-cor-tipo'), cd=document.getElementById('adm-dica-cor-destaque');
     document.getElementById('adm-dica-cor-tipo-hex').textContent=ct.value;
@@ -732,6 +751,7 @@ $('adm-picker-cancelar').onclick = fecharPicker;
     document.getElementById('adm-dica-ordem').value='1';
     document.getElementById('adm-dica-ativa').checked=true;
     admAtualizarCampoGatilho();
+    admEditor?.carregar(null);
   }
 
   function admAtualizarCampoGatilho() {
@@ -765,6 +785,7 @@ $('adm-picker-cancelar').onclick = fecharPicker;
       document.getElementById('adm-dica-ordem').value=dica.ordem || 1;
       document.getElementById('adm-dica-ativa').checked=dica.ativa !== false;
       admAtualizarCampoGatilho();
+      admEditor?.carregar(dica);
     }
     document.getElementById('adm-dica-form').classList.add('aberto');
     document.getElementById('adm-dica-titulo').focus();
@@ -789,7 +810,8 @@ $('adm-picker-cancelar').onclick = fecharPicker;
   document.getElementById('adm-dica-salvar').addEventListener('click', async () => {
     const idExistente=document.getElementById('adm-dica-id').value.trim();
     const titulo=document.getElementById('adm-dica-titulo').value.trim();
-    const textoDica=document.getElementById('adm-dica-texto').value.trim();
+    if (!admEditor) { alert('O arquivo orientacao-visual.js não foi carregado. Envie-o para a mesma pasta do admin.html e recarregue a página.'); return; }
+    const { texto:textoDica, textoHtml, cssAvancado } = admEditor.obter();
     const tipo=document.getElementById('adm-dica-tipo').value;
     admAtualizarAlvoPorAplicacao();
     const alvo=document.getElementById('adm-dica-alvo').value.trim();
@@ -803,7 +825,7 @@ $('adm-picker-cancelar').onclick = fecharPicker;
     if (quando === 'clique' && !gatilho) { alert('Selecione o elemento que deverá disparar a orientação ao ser clicado.'); return; }
     const id=idExistente || `dica_${Date.now()}`;
     const dica={
-      titulo, texto:textoDica, tipo, alvo, aplicacao, alvoUnico, alvoTodos,
+      titulo, texto:textoDica, textoHtml, cssAvancado, tipo, alvo, aplicacao, alvoUnico, alvoTodos,
       alvoLabel:document.getElementById('adm-dica-alvo-label').textContent.replace(/^Selecionado:\s*/,'').split('  •  ')[0],
       duracao:Number(document.getElementById('adm-dica-duracao').value), quando, gatilho,
       gatilhoLabel:document.getElementById('adm-dica-gatilho-label').textContent.replace(/^Selecionado:\s*/,'').split('  •  ')[0],
@@ -934,19 +956,22 @@ let datasPresenceUnsubscribe = null, datasPresenceTimerRender = null;
     alert(`Comando enviado para ${sucesso} dispositivo(s).${falhas ? ` ${falhas} envio(s) falharam; confira as regras do Firebase.` : ''}`);
   });
 
-// ===== Opção: padronizar renderização da placa OFERTA APP (datas.html) =====
-$('adm-opt-oferta-app').onchange = async e => {
-  const st = $('adm-opt-oferta-app-status'), ligado = e.target.checked;
+// ===== Opções visuais independentes para datas.html e index.html =====
+async function salvarOpcaoVisual(campo, checkbox, statusId) {
+  const st = $(statusId), ligado = checkbox.checked;
   try {
-    const dadosOpt = { ofertaAppUnificada: ligado, atualizadoEm: Date.now() };
+    const dadosOpt = { [campo]: ligado, atualizadoEm: Date.now() };
     await update(ref(db, 'configuracoes/opcoesDatas'), dadosOpt);
     const falhas = await espelharNosOutros(d => update(ref(d, 'configuracoes/opcoesDatas'), dadosOpt));
     st.textContent = (ligado ? '✓ Ativado e salvo' : '✓ Desativado e salvo') + (falhas.length ? ` (falhou em: ${falhas.join(', ')}).` : ' em todos os projetos.');
   } catch (err) {
-    console.error(err); e.target.checked = !ligado; st.textContent = '';
+    console.error(err); checkbox.checked = !ligado; st.textContent = '';
     alert('Não foi possível salvar. Verifique as regras do Firebase.');
   }
-};
+}
+$('adm-opt-oferta-app').onchange = e => salvarOpcaoVisual('ofertaAppUnificada', e.target, 'adm-opt-oferta-app-status');
+$('adm-opt-marquee-datas').onchange = e => salvarOpcaoVisual('marqueeDatas', e.target, 'adm-opt-marquee-datas-status');
+$('adm-opt-marquee-index').onchange = e => salvarOpcaoVisual('marqueeIndex', e.target, 'adm-opt-marquee-index-status');
 
 // ===== Sincronizar TUDO do projeto ativo para os demais projetos =====
 $('adm-sincronizar-todos').onclick = async () => {
@@ -974,9 +999,19 @@ function carregarAlvo() {
   if (alvo !== 'datas' && $('adm-pane-monitor').classList.contains('ativa')) mostrarAba('funcoes');
   $('adm-dica-form').classList.remove('aberto');
   $('adm-opcoes-datas').style.display = alvo === 'datas' ? '' : 'none';
+  $('adm-opcoes-index').style.display = alvo === 'index' ? '' : 'none';
   $('adm-opt-oferta-app').checked = false;
+  $('adm-opt-marquee-datas').checked = false;
+  $('adm-opt-marquee-index').checked = false;
   montarPerm(); montarVis(); admRenderizarDicas();
-  if (alvo === 'datas') unsubs.push(onValue(ref(db, 'configuracoes/opcoesDatas'), s => { $('adm-opt-oferta-app').checked = s.val()?.ofertaAppUnificada === true; }));
+  if (alvo === 'datas') unsubs.push(onValue(ref(db, 'configuracoes/opcoesDatas'), s => {
+    const op = s.val() || {};
+    $('adm-opt-oferta-app').checked = op.ofertaAppUnificada === true;
+    $('adm-opt-marquee-datas').checked = op.marqueeDatas === true;
+  }));
+  if (alvo === 'index') unsubs.push(onValue(ref(db, 'configuracoes/opcoesDatas'), s => {
+    $('adm-opt-marquee-index').checked = s.val()?.marqueeIndex === true;
+  }));
   unsubs.push(onValue(cfgRef('perm'), s => { estado.perm = s.val() || {}; montarPerm(); }));
   unsubs.push(onValue(cfgRef('vis'),  s => { estado.vis = s.val() || {}; montarVis(); }));
   if (T[alvo].divs) unsubs.push(onValue(cfgRef('divs'), s => { const v = s.val(); estado.divs = Array.isArray(v) ? v : Object.values(v || {}); montarDivs(); }));
