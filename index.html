@@ -74,19 +74,21 @@
       top:170px;
       left: 10px;
       width: 100%;
-      font-family:'Marquee';
+      font-family:'UturnaRoundBold';
       text-align:center;
       text-transform:uppercase;
-      line-height: 1;
+      letter-spacing:1px;
+      line-height: 0.8;
       color:#1a1a1a;
       margin:20px 0 6px 0;
       max-width:92%;
       white-space: normal;
+      word-wrap: break-word;
       overflow-wrap: break-word;
       align-items: center;
       justify-content: center;
+      line-height: -1;
       word-break: break-word;
-      font-variation-settings: "wght" 500, "wdth" 75, "slnt" -8;
     }
 
     .preco-antigo{
@@ -94,7 +96,7 @@
       top:295px;
       right: 130px;
       color:#606060;
-      font-family:'Marquee';
+      font-family:'SugoDisplay';
       font-size:30px;
       margin:6px 0 8px 0;
     }
@@ -117,48 +119,46 @@
     }
 
     .rs{
-      font-family:'Marquee';
+      font-family:'SugoDisplay';
       font-size:42px;
       align-self:flex-end;
-      margin-bottom:10px;
+      margin-bottom:60px;
       position:relative;
-      left:-15px;
-      font-weight: 600;
+      left:-15px
     }
 
     .big-value{
-      font-family:'Marquee';
+      font-family:'SugoDisplay';
       font-size:160px;
       line-height:0.85;
       color:#222;
       transform-origin:top;
       display:inline-block;
       margin-right:6px;
-      text-shadow: 4px 3px #30344b54;
+      letter-spacing: 10px;
     }
 
     .centavos{
-      font-family:'Marquee';
+      font-family:'SugoDisplay';
       letter-spacing:1px;
       font-size:80px;
       line-height:1;
       align-self:flex-start;
       margin-top:6px;
       color:#222;
-      text-shadow: 4px 2px #30344b54;
     }
 
     .cada{
-      font-family:'Marquee';
+      font-family:'SugoDisplay';
       text-transform: uppercase;
-      font-size:30px;
+      font-size:40px;
+      letter-spacing:1px;
       align-self:flex-end;
-      margin-bottom:15px;
+      margin-bottom:65px;
       position: absolute;
-      left: 250px;
+      left: 270px;
       transition: left 0.3s ease, font-size 0.3s ease;
       white-space: nowrap;
-      font-variation-settings: "wght" 500, "wdth" 75, "slnt" -8;
     }
 
     .rodape{
@@ -268,14 +268,14 @@
     }
     
     @font-face {
-      font-family: 'Marquee';
-      src: url('Marquee.ttf') format('truetype');
+      font-family: 'UturnaRoundBold';
+      src: url('UturnaRoundBold.ttf') format('truetype');
       font-weight: normal;
       font-style: normal;
     }
     @font-face {
-      font-family: 'Marquee';
-      src: url('Marquee.ttf') format('truetype');
+      font-family: 'SugoDisplay';
+      src: url('SugoDisplay.ttf') format('truetype');
       font-weight: normal;
       font-style: normal;
     }
@@ -677,7 +677,7 @@
 .cartaz.oferta-dia-mode .descricao {
     color: #000000; /* Exemplo: texto branco se o fundo for escuro */
     top: 115px;
-    font-family:'Marquee';
+    font-family:'UturnaRoundBold';
 }
 .cartaz.oferta-dia-mode .preco-antigo {
     color: #313131 !important;
@@ -688,6 +688,115 @@
     color: #101010;
 }
 
+
+    /* =========================================================
+       POP-UP DE AVISO - NOVO FORMATO DA PLACA DE OFERTAS DO APP
+       ========================================================= */
+    #popup-aviso-app-overlay {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0, 0, 0, 0.72);
+      z-index: 10003;
+      display: none;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+      box-sizing: border-box;
+      backdrop-filter: blur(4px);
+    }
+
+    #popup-aviso-app-container {
+      width: 520px;
+      max-width: 100%;
+      background: #fff;
+      border-radius: 16px;
+      box-shadow: 0 14px 45px rgba(0,0,0,0.35);
+      padding: 30px 28px 24px;
+      box-sizing: border-box;
+      text-align: center;
+      font-family: 'Oswald', sans-serif;
+      animation: popupAvisoEntrada 0.25s ease-out;
+    }
+
+    #popup-aviso-app-container h2 {
+      margin: 0 0 18px;
+      color: var(--blue);
+      font-size: 25px;
+      line-height: 1.25;
+      text-transform: uppercase;
+    }
+
+    #popup-aviso-app-container p {
+      margin: 0 0 24px;
+      color: #333;
+      font-size: 17px;
+      line-height: 1.45;
+    }
+
+    #popup-aviso-app-container .aviso-app-check {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      margin: 0 0 22px;
+      color: #444;
+      font-family: Arial, sans-serif;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    #popup-aviso-app-container .aviso-app-check input {
+      width: 18px;
+      height: 18px;
+      cursor: pointer;
+      accent-color: var(--blue);
+    }
+
+    #btn-fechar-aviso-app {
+      min-width: 150px;
+      padding: 11px 22px;
+      border-radius: 7px;
+      border: none;
+      background: var(--blue);
+      color: #fff;
+      font-family: 'Oswald', sans-serif;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.2s;
+    }
+
+    #btn-fechar-aviso-app:hover {
+      background: var(--orange);
+      transform: scale(1.03);
+    }
+
+    @keyframes popupAvisoEntrada {
+      from {
+        opacity: 0;
+        transform: translateY(-12px) scale(0.97);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    @media (max-width: 600px) {
+      #popup-aviso-app-container {
+        padding: 24px 20px 20px;
+      }
+
+      #popup-aviso-app-container h2 {
+        font-size: 21px;
+      }
+
+      #popup-aviso-app-container p {
+        font-size: 15px;
+      }
+    }
 
       .orientacao-destaque-contorno { outline:4px solid #ff8a1c !important; outline-offset:4px !important; }
     @keyframes orientacaoPiscar { 0%,100%{box-shadow:0 0 0 0 rgba(255,138,28,0)} 50%{box-shadow:0 0 0 7px rgba(255,138,28,.55)} }
@@ -764,6 +873,21 @@
     </div>
   </div>
 
+
+  <!-- Aviso exibido ao abrir a página -->
+  <div id="popup-aviso-app-overlay" role="dialog" aria-modal="true" aria-labelledby="popup-aviso-app-titulo">
+    <div id="popup-aviso-app-container">
+      <h2 id="popup-aviso-app-titulo">Placa de Ofertas do APP</h2>
+      <p>PLACA DE OFERTAS DO APP CONFIGURADO PARA O TAMANHO MENOR, <br> JÁ ESTÁ DISPONÍVEL</p>
+
+      <label class="aviso-app-check">
+        <input type="checkbox" id="nao-exibir-aviso-app">
+        <span>Não exibir novamente</span>
+      </label>
+
+      <button type="button" id="btn-fechar-aviso-app">Entendi</button>
+    </div>
+  </div>
 
   <div class="wrap">
     <div>
@@ -1407,11 +1531,11 @@
       } else {
         cadaOutput.style.marginLeft = '';
         if (len > 4 && len <= 7) {
-          cadaOutput.style.fontSize = '25px';
+          cadaOutput.style.fontSize = '35px';
           const deslocamento = Math.min((len - 4) * 10, 30);
           cadaOutput.style.left = (270 - deslocamento) + 'px';
         } else {
-          cadaOutput.style.fontSize = '30px';
+          cadaOutput.style.fontSize = '40px';
           if (len > 7) {
             const deslocamento = 60;
             cadaOutput.style.left = (270 - deslocamento) + 'px';
@@ -1422,87 +1546,52 @@
       }
     }
 
-    // ============================================================
-    // ÁREA DA DESCRIÇÃO + AUTO-AJUSTE (o texto nunca vaza da área)
-    // Coordenadas em px do cartaz (420 x 594), medidas a partir da
-    // marcação vermelha. Ajuste aqui se o layout/fundo mudar.
-    // ============================================================
-    const AREAS_DESCRICAO = {
-      'PADRAO':        { left: 27, top: 210, width: 365, height: 131, maxFont: 100, minFont: 8 }, // medida (marcação vermelha)
-      'OFERTAS APP':   { left: 27, top: 293, width: 365, height: 100, maxFont: 48,  minFont: 8 }, // estimada: ajuste conforme o fundo do app
-      'OFERTA DO DIA': { left: 27, top: 153, width: 365, height: 110, maxFont: 100, minFont: 8 }  // estimada: ajuste conforme o fundo da oferta do dia
-    };
-
-    function getAreaDescricao() {
-      const enc = cartazCompletoLocal.getAttribute('data-encarte') || window.opcaoCartazSelecionada;
-      return AREAS_DESCRICAO[enc] || AREAS_DESCRICAO['PADRAO'];
-    }
-
-    // Prepara o elemento: largura fixa = largura da área, altura automática
-    function prepararDescricaoNaArea(area) {
-      const el = descricaoOutput;
-      const card = el.offsetParent; // .card (position:relative)
-      const ox = card ? card.offsetLeft + card.clientLeft : 0;
-      const oy = card ? card.offsetTop + card.clientTop : 0;
-      el.style.margin = '0';
-      el.style.padding = '0';
-      el.style.maxWidth = 'none';
-      el.style.boxSizing = 'border-box';
-      el.style.width = area.width + 'px';
-      el.style.height = 'auto';
-      el.style.left = (area.left - ox) + 'px';
-      el.style.overflow = 'hidden';
-      el.style.overflowWrap = 'normal';   // não quebra palavra no meio
-      el.style.wordBreak = 'normal';
-      el.style.hyphens = 'none';
-      el.style.lineHeight = '1';
-      return { ox, oy };
-    }
-
-    // Cabe 100% dentro da área? (altura e largura, inclusive palavra longa)
-    function descricaoCabe(area) {
-      const el = descricaoOutput;
-      return el.offsetHeight <= area.height && el.scrollWidth <= el.clientWidth + 0.5;
-    }
-
-    function centralizarDescricaoNaArea(area, oy) {
-      const el = descricaoOutput;
-      const h = el.offsetHeight;
-      el.style.top = (area.top - oy + Math.max(0, (area.height - h) / 2)) + 'px';
-    }
-
-    function ajustarDescricaoNaArea(tamanhoInicial) {
-      const el = descricaoOutput;
-      if (!el.offsetParent) return; // cartaz oculto: sem layout para medir
-      const area = getAreaDescricao();
-      const { oy } = prepararDescricaoNaArea(area);
-
-      // busca binária (passo 0,5px) pelo MAIOR tamanho que cabe na área
-      let lo = area.minFont, hi = Math.min(tamanhoInicial || area.maxFont, area.maxFont), best = lo;
-      while (hi - lo >= 0.5) {
-        const mid = (lo + hi) / 2;
-        el.style.fontSize = mid + 'px';
-        if (descricaoCabe(area)) { best = mid; lo = mid; } else { hi = mid; }
-      }
-      el.style.fontSize = best + 'px';
-      centralizarDescricaoNaArea(area, oy);
-    }
-
     function adjustDescricaoFontSize() {
-      // Se a fonte foi modificada manualmente por +A ou -A, só garante que continua dentro da área
-      const manual = (idSuffix === '1' && window.modificadoManualmente1) ||
-                     (idSuffix === '2' && window.modificadoManualmente2);
-      if (manual) {
-        ajustarDescricaoNaArea(parseFloat(descricaoOutput.style.fontSize) || undefined);
-        return;
-      }
-      ajustarDescricaoNaArea();
-    }
+      // Se a fonte foi modificada manualmente por +A ou -A, pula a autogestão de tamanho
+      if (idSuffix === '1' && window.modificadoManualmente1) return;
+      if (idSuffix === '2' && window.modificadoManualmente2) return;
 
-    // Quando a fonte (Marquee/Baloo) terminar de carregar, recalcula: as medidas mudam
-    if (document.fonts && document.fonts.ready) {
-      document.fonts.ready.then(() => { try { adjustDescricaoFontSize(); } catch (e) {} });
+      const el = descricaoOutput;
+      const textLength = el.textContent.length;
+      const appMode = isAppMode();
+      
+      const encarteAtualAttr = cartazCompletoLocal.getAttribute('data-encarte') || window.opcaoCartazSelecionada;
+      const checkOfertaDoDia = (encarteAtualAttr === 'OFERTA DO DIA');
+//100,80,50,45,40
+      let fontSize;
+      if (appMode) {
+        if (textLength <= 10) { fontSize = 45; }
+        else if (textLength <= 15) { fontSize = 48; }
+        else if (textLength <= 25) { fontSize = 45; }
+        else if (textLength <= 35) { fontSize = 40; }
+        else if (textLength <= 60) { fontSize = 30; }
+        else { fontSize = 40; }
+        el.style.fontSize = fontSize + 'px';
+        el.style.top = '275px';
+      } else {
+        if (textLength <= 10) {
+          fontSize = 120;
+        } else if (textLength <= 15) {
+          fontSize = 100;
+        } else if (textLength <= 25) {
+          fontSize = 70;
+        } else if (textLength <= 35) {
+          fontSize = 55;
+        } else if (textLength <= 60) {
+          fontSize = 45;
+        } else {
+          fontSize = 40;
+        }
+        el.style.fontSize = fontSize + 'px';
+        // Se for Oferta do Dia inicia com 115px, senão mantém o padrão de 170px
+        if (checkOfertaDoDia) {
+          el.style.top = '115px';
+        } else {
+          el.style.top = '170px';
+        }
+      }
     }
+    
 
  function updatePreview() {
   const appMode = isAppMode();
@@ -1571,7 +1660,7 @@ if (appMode) {
         precoAntigoOutput.style.display = '';
         precoAntigoOutput.style.position = 'relative';
         precoAntigoOutput.style.color = '#ff0000'; // Exemplo: Vermelho ou a cor que desejar
-        precoAntigoOutput.style.fontFamily = "'Marquee'";
+        precoAntigoOutput.style.fontFamily = "'SugoDisplay'";
         precoAntigoOutput.style.fontSize = '28px';
         precoAntigoOutput.style.margin = '5px 0';
         
@@ -1599,24 +1688,24 @@ if (appMode) {
         precoAntigoOutput.style.display = '';
         precoAntigoOutput.style.position = 'relative';
         precoAntigoOutput.style.color = '#606060';
-        precoAntigoOutput.style.fontFamily = "'Marquee'";
-        precoAntigoOutput.style.fontSize = '22px';
+        precoAntigoOutput.style.fontFamily = "'SugoDisplay'";
+        precoAntigoOutput.style.fontSize = '30px';
         precoAntigoOutput.style.margin = '6px 0 8px 0';
 
         // Nova condição para a quantidade de dígitos nos reais para cartazes normais
         if (charsLeftOfComma === 1) {
           precoAntigoOutput.style.top = '295px';
           precoAntigoOutput.style.right = '130px';
-          document.querySelector(`#cartaz${idSuffix} .preco-area`).style.top = '220px';
+          document.querySelector(`#cartaz${idSuffix} .preco-area`).style.top = '190px';
         } else if (charsLeftOfComma === 2) {
           precoAntigoOutput.style.top = '295px';
           precoAntigoOutput.style.right = '150px';
-          document.querySelector(`#cartaz${idSuffix} .preco-area`).style.top = '220px';
+          document.querySelector(`#cartaz${idSuffix} .preco-area`).style.top = '190px';
         } else {
-          precoAntigoOutput.style.top = '295px';
+          precoAntigoOutput.style.top = '275px';
           precoAntigoOutput.style.right = '0px';
           precoAntigoOutput.innerHTML = `DE <span class="numeros-riscados">R$ ${valorFormatadoAntes}</span> POR:`;
-          document.querySelector(`#cartaz${idSuffix} .preco-area`).style.top = '280px';
+          document.querySelector(`#cartaz${idSuffix} .preco-area`).style.top = '260px';
         }
       }
     }
@@ -1715,14 +1804,14 @@ if (appMode) {
     rsOutput.style.fontSize = '';
 
     if ((parts.reais || '').length >= 3) {
-      reaisOutput.style.fontSize = '160px';
+      reaisOutput.style.fontSize = '220px';
       reaisOutput.style.transform = 'scaleY(1.2)';
       
     } else if ((parts.reais || '').length === 2) {
-      reaisOutput.style.fontSize = '200px';
+      reaisOutput.style.fontSize = '260px';
       reaisOutput.style.transform = 'scaleY(1)';
     } else {
-      reaisOutput.style.fontSize = '200px';
+      reaisOutput.style.fontSize = '260px';
       reaisOutput.style.transform = 'scaleY(1)';
     }
   }
@@ -1812,36 +1901,30 @@ rodapeOutput.innerHTML = `
     fontIncreaseBtn.addEventListener('click', () => {
       if (idSuffix === '1') window.modificadoManualmente1 = true;
       if (idSuffix === '2') window.modificadoManualmente2 = true;
-      const atual = parseFloat(window.getComputedStyle(descricaoOutput).fontSize);
-      const area = getAreaDescricao();
-      const { oy } = prepararDescricaoNaArea(area);
-      descricaoOutput.style.fontSize = Math.min(atual + 5, area.maxFont) + 'px';
-      if (!descricaoCabe(area)) descricaoOutput.style.fontSize = atual + 'px'; // não deixa vazar
-      centralizarDescricaoNaArea(area, oy);
+      const style = window.getComputedStyle(descricaoOutput);
+      const fontSize = parseFloat(style.fontSize);
+      descricaoOutput.style.fontSize = Math.min(fontSize + 5, 120) + 'px';
     });
 
     fontDecreaseBtn.addEventListener('click', () => {
       if (idSuffix === '1') window.modificadoManualmente1 = true;
       if (idSuffix === '2') window.modificadoManualmente2 = true;
-      const atual = parseFloat(window.getComputedStyle(descricaoOutput).fontSize);
-      const area = getAreaDescricao();
-      const { oy } = prepararDescricaoNaArea(area);
-      descricaoOutput.style.fontSize = Math.max(atual - 5, area.minFont) + 'px';
-      centralizarDescricaoNaArea(area, oy);
+      const style = window.getComputedStyle(descricaoOutput);
+      const fontSize = parseFloat(style.fontSize);
+      descricaoOutput.style.fontSize = Math.max(fontSize - 5, 10) + 'px';
     });
 
-    // ▲ ▼ movem o texto, mas só dentro da área
-    function moverDescricao(delta) {
-      const area = getAreaDescricao();
-      const { oy } = prepararDescricaoNaArea(area);
-      const topAtual = parseFloat(window.getComputedStyle(descricaoOutput).top) || 0;
-      const h = descricaoOutput.offsetHeight;
-      const min = area.top - oy;
-      const max = area.top - oy + Math.max(0, area.height - h);
-      descricaoOutput.style.top = Math.min(max, Math.max(min, topAtual + delta)) + 'px';
-    }
-    moveUpBtn.addEventListener('click', () => moverDescricao(-5));
-    moveDownBtn.addEventListener('click', () => moverDescricao(5));
+    moveUpBtn.addEventListener('click', () => {
+      const style = window.getComputedStyle(descricaoOutput);
+      const top = parseFloat(style.top) || 0;
+      descricaoOutput.style.top = (top - 5) + 'px';
+    });
+
+    moveDownBtn.addEventListener('click', () => {
+      const style = window.getComputedStyle(descricaoOutput);
+      const top = parseFloat(style.top) || 0;
+      descricaoOutput.style.top = (top + 5) + 'px';
+    });
 
     dataFinalInput.addEventListener('input', () => {
         rodapeInput.disabled = !!dataFinalInput.value;
@@ -1901,34 +1984,10 @@ rodapeOutput.innerHTML = `
     loadingOverlay.style.display = 'none';
   }
 
-    // Validação única usada pelos botões de salvar (individual e "Salvar Todos").
-    // Retorna uma mensagem de erro (string) ou null se o cartaz pode ser salvo.
-    // Regras:
-    //  - Cartaz em branco ou só com imagem (sem descrição): pode salvar.
-    //  - Descrição preenchida SEM preço de oferta: NÃO pode salvar.
-    //  - OFERTAS APP com descrição preenchida SEM preço antes: NÃO pode salvar.
-    function validarCartazParaSalvar(cartazObj, nome) {
-      const prefixo = nome ? `Erro no ${nome}: ` : 'Erro: ';
-      const descricao = (cartazObj.descricaoInput.value || '').trim();
-      if (!descricao) return null;
-
-      const precoOferta = (cartazObj.precoOfertaInput.value || '').trim();
-      if (!precoOferta) {
-        return prefixo + 'Não é permitido salvar o cartaz com a descrição preenchida e o campo "Preço OFERTA" vazio.';
-      }
-
-      const encarteAtual = cartazObj.encarteExclusivo || window.opcaoCartazSelecionada || 'GERAL';
-      if (encarteAtual === 'OFERTAS APP' && !(cartazObj.precoAntesInput.value || '').trim()) {
-        return prefixo + 'Não é permitido salvar o cartaz do app com a descrição preenchida e o campo "Preço ANTES" vazio.';
-      }
-      return null;
-    }
-
     async function saveSingleCartazToList(cartazObj) {
     const encarteAtual = cartazObj.encarteExclusivo || window.opcaoCartazSelecionada || 'GERAL';
-    const erroValidacao = validarCartazParaSalvar(cartazObj);
-    if (erroValidacao) {
-      alert(erroValidacao);
+    if (encarteAtual === 'OFERTAS APP' && !cartazObj.precoAntesInput.value.trim()) {
+      alert('Erro: Não é permitido salvar o cartaz do app com o campo do preço antigo vazio.');
       return;
     }
     showLoading();
@@ -2126,9 +2185,8 @@ rodapeOutput.innerHTML = `
 
     async function saveSingleCartazWithImageToList(cartazObj) {
     const encarteAtual = cartazObj.encarteExclusivo || window.opcaoCartazSelecionada || 'GERAL';
-    const erroValidacao = validarCartazParaSalvar(cartazObj);
-    if (erroValidacao) {
-      alert(erroValidacao);
+    if (encarteAtual === 'OFERTAS APP' && !cartazObj.precoAntesInput.value.trim()) {
+      alert('Erro: Não é permitido salvar o cartaz do app com o campo do preço antigo vazio.');
       return;
     }
     showLoading();
@@ -2304,18 +2362,20 @@ rodapeOutput.innerHTML = `
     const cartazesParaSalvar = [];
     
     window.cartazesAtivos.forEach((cartazObj, idx) => {
-        cartazesParaSalvar.push({ obj: cartazObj, nome: "Cartaz " + (idx + 1) });
+        if (cartazObj.precoOfertaInput.value.trim()) {
+            cartazesParaSalvar.push({ obj: cartazObj, nome: "Cartaz " + (idx + 1) });
+        }
     });
 
     if (cartazesParaSalvar.length === 0) {
-      alert("Nenhum cartaz disponível para ser salvo.");
+      alert("Nenhum cartaz possui preço de oferta preenchido para ser salvo.");
       return;
     }
 
     for (const item of cartazesParaSalvar) {
-      const erroValidacao = validarCartazParaSalvar(item.obj, item.nome);
-      if (erroValidacao) {
-        alert(erroValidacao);
+      const encarteAtual = item.obj.encarteExclusivo || window.opcaoCartazSelecionada || 'GERAL';
+      if (encarteAtual === 'OFERTAS APP' && !item.obj.precoAntesInput.value.trim()) {
+        alert(`Erro no ${item.nome}: Não é permitido salvar o cartaz do app com o campo do preço antigo vazio.`);
         return;
       }
     }
@@ -2425,9 +2485,54 @@ rodapeOutput.innerHTML = `
     loadSavedCartazes();
   });
 
+  // =========================================================
+  // AVISO INICIAL - NOVO FORMATO DA PLACA DE OFERTAS DO APP
+  // A preferência é salva somente neste navegador/dispositivo.
+  // =========================================================
+  const CHAVE_AVISO_APP = 'ocultarAvisoNovoFormatoApp';
+
+  function fecharAvisoNovoFormatoApp() {
+    const overlay = document.getElementById('popup-aviso-app-overlay');
+    const checkbox = document.getElementById('nao-exibir-aviso-app');
+
+    if (checkbox && checkbox.checked) {
+      localStorage.setItem(CHAVE_AVISO_APP, '1');
+    }
+
+    if (overlay) {
+      overlay.style.display = 'none';
+    }
+  }
+
+  function mostrarAvisoNovoFormatoApp() {
+    const overlay = document.getElementById('popup-aviso-app-overlay');
+
+    if (!overlay) return;
+
+    // Se o usuário marcou "não exibir novamente", não mostra o aviso.
+    if (localStorage.getItem(CHAVE_AVISO_APP) === '1') {
+      return;
+    }
+
+    overlay.style.display = 'flex';
+  }
+
+  document.getElementById('btn-fechar-aviso-app').addEventListener('click', fecharAvisoNovoFormatoApp);
+
+  // Permite fechar clicando fora da caixa, sem alterar a preferência.
+  document.getElementById('popup-aviso-app-overlay').addEventListener('click', function(event) {
+    if (event.target === this) {
+      fecharAvisoNovoFormatoApp();
+    }
+  });
+
+  // Mostra o aviso somente depois que a página estiver carregada.
+  window.addEventListener('load', () => {
+    setTimeout(mostrarAvisoNovoFormatoApp, 150);
+  });
+
 </script>
 
-<script src="orientacao-visual.js?v=1"></script>
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
   import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-analytics.js";
@@ -2938,19 +3043,15 @@ const PROJETOS_FIREBASE = [
     alvos.forEach(el=>orientacaoDestacar(el,d.destaque||'nenhum'));
     const temSeq=grupo.length>1;
     const nav=temSeq?`<div class="orientacao-nav"><span>${indice+1} de ${grupo.length}</span>${indice>0?'<button data-nav="ant">Anterior</button>':''}<button data-nav="prox">${indice===grupo.length-1?'Entendi':'Próxima'}</button></div>`:'';
-    // Conteúdo formatado (textoHtml) é filtrado na hora de exibir; sem ele, vale o texto simples.
-    const rico=!!(d.textoHtml && window.OrientacaoVisual);
-    const corpo=tag=>rico?'<div data-ov-slot></div>':`<${tag}>${tag==='p'?escHtml(d.texto):escHtml(d.texto).replace(/\n/g,'<br>')}</${tag}>`;
-    const formatar=el=>{ if(rico) OrientacaoVisual.preencher(el.querySelector('[data-ov-slot]'),d); window.OrientacaoVisual?.pintar(el,d.tipo,d.corTipo); };
     let box;
     if(d.tipo==='popup'){
       const ov=document.createElement('div'); ov.className='orientacao-overlay';
-      ov.innerHTML=`<div class="orientacao-popup"><button class="orientacao-fechar" title="Fechar">×</button><h5>${escHtml(d.titulo)}</h5>${corpo('p')}${nav}</div>`;
-      document.body.appendChild(ov); box=ov.querySelector('.orientacao-popup'); formatar(box);
+      ov.innerHTML=`<div class="orientacao-popup"><button class="orientacao-fechar" title="Fechar">×</button><h5>${escHtml(d.titulo)}</h5><p>${escHtml(d.texto)}</p>${nav}</div>`;
+      document.body.appendChild(ov); box=ov.querySelector('.orientacao-popup');
     } else if(d.tipo==='faixa'){
-      box=document.createElement('div'); box.className='orientacao-faixa'; box.innerHTML=`<button class="orientacao-fechar" title="Fechar">×</button><strong>${escHtml(d.titulo)}</strong>${corpo('div')}${nav}`; document.body.appendChild(box); formatar(box);
+      box=document.createElement('div'); box.className='orientacao-faixa'; box.innerHTML=`<button class="orientacao-fechar" title="Fechar">×</button><strong>${escHtml(d.titulo)}</strong><div>${escHtml(d.texto).replace(/\n/g,'<br>')}</div>${nav}`; document.body.appendChild(box);
     } else {
-      box=document.createElement('div'); box.className='orientacao-balao'; box.innerHTML=`<button class="orientacao-fechar" title="Fechar">×</button><h5>${escHtml(d.titulo)}</h5>${corpo('p')}${nav}`; document.body.appendChild(box); formatar(box); orientacaoPosicionarBalao(box,alvo);
+      box=document.createElement('div'); box.className='orientacao-balao'; box.innerHTML=`<button class="orientacao-fechar" title="Fechar">×</button><h5>${escHtml(d.titulo)}</h5><p>${escHtml(d.texto)}</p>${nav}`; document.body.appendChild(box); orientacaoPosicionarBalao(box,alvo);
       const repos=()=>orientacaoPosicionarBalao(box,alvo); window.addEventListener('resize',repos); window.addEventListener('scroll',repos,true); orientacaoAtualCleanup=()=>{window.removeEventListener('resize',repos);window.removeEventListener('scroll',repos,true);};
     }
     const fechar=()=>orientacaoLimparAtual();
